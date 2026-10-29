@@ -1,0 +1,14 @@
+{
+  "images": [
+    {
+      "filename": "Foundation.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    }
+  ],
+  "info": {
+    "author": "Foundation",
+    "version": 1
+  }
+}

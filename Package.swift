@@ -1,0 +1,21 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+  name: "FoundationMobile",
+  platforms: [.iOS(.v17), .macOS(.v14)],
+  products: [.library(name: "FoundationMobile", targets: ["FoundationMobile"])],
+  dependencies: [.package(path: "../fdn-ui-macos")],
+  targets: [
+    .binaryTarget(name: "FoundationRuntime", path: "Artifacts/FoundationRuntime.xcframework"),
+    .target(
+      name: "FoundationMobile",
+      dependencies: [
+        "FoundationRuntime", .product(name: "FoundationCore", package: "fdn-ui-macos"),
+      ],
+      linkerSettings: [.linkedLibrary("resolv"), .linkedFramework("Security")]),
+    .testTarget(
+      name: "FoundationMobileTests",
+      dependencies: ["FoundationMobile", .product(name: "FoundationCore", package: "fdn-ui-macos")]),
+  ]
+)

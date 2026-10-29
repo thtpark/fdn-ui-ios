@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+Artifacts/
+Foundation.xcodeproj/
+DerivedData/
+Assets/AppIcon.appiconset/Foundation.png
+Assets/Assets.xcassets/AppIcon.appiconset/Foundation.png
+*.xcuserstate

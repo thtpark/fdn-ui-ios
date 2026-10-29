@@ -1,0 +1,4 @@
+module FoundationRuntime {
+  header "FoundationRuntime.h"
+  export *
+}

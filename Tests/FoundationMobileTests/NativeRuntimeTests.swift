@@ -1,0 +1,103 @@
+import Foundation
+import FoundationCore
+import XCTest
+
+@testable import FoundationMobile
+
+@MainActor
+final class NativeRuntimeTests: XCTestCase {
+  private func directory() throws -> URL {
+    let root = FileManager.default.temporaryDirectory
+      .appendingPathComponent("FoundationMobileTests-\(UUID().uuidString)", isDirectory: true)
+      .resolvingSymlinksInPath()
+    try FileManager.default.createDirectory(
+      at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    return root.resolvingSymlinksInPath()
+  }
+
+  func testActualEmbeddedGoVersionGuideAndExplicitUnsupportedOperations() async throws {
+    let root = try directory()
+    let native = try NativeRuntime(root: root.appendingPathComponent("Runtime"))
+    addTeardownBlock {
+      try await native.close()
+      try FileManager.default.removeItem(at: root)
+    }
+    let client = EmbeddedCLI(runtime: native)
+    do {
+      let duplicate = try NativeRuntime(root: root.appendingPathComponent("Runtime"))
+      try await duplicate.close()
+      XCTFail("Another Swift wrapper must not borrow the owned native handle.")
+    } catch { XCTAssertEqual((error as? CLIFailure)?.code, "conflict") }
+    let version = try await client.query(ReadQuery(.version))
+    XCTAssertEqual(version.data["api_version"]?.integer, 2)
+    XCTAssertEqual(version.data["schema_version"]?.integer, 2)
+    XCTAssertTrue(version.data["version"]?.string?.hasPrefix("0.3.13") == true)
+    let guide = try await client.query(ReadQuery(.guide, id: "COMMANDS.md"))
+    XCTAssertTrue(guide.data["content"]?.string?.contains("discussion show") == true)
+    let status = try await native.status()
+    XCTAssertEqual(status["state"]?.string, "inactive")
+    XCTAssertEqual(status["controller"]?.boolean, false)
+    XCTAssertEqual(status["provider_execution"]?.boolean, false)
+    do {
+      _ = try await native.call(.object(["op": .string("work run")]))
+      XCTFail("Unallowlisted native operation must fail.")
+    } catch { XCTAssertEqual((error as? CLIFailure)?.code, "permission-denied") }
+    do {
+      try await native.start()
+      XCTFail("Starting without this phone's approved profile must fail.")
+    } catch { XCTAssertEqual((error as? CLIFailure)?.code, "prerequisite") }
+  }
+
+  func testPreparedPhoneKeysAreIndependentRetainedAndPublicOnly() async throws {
+    let root = try directory()
+    let path = root.appendingPathComponent("Runtime")
+    let native = try NativeRuntime(root: path)
+    addTeardownBlock {
+      try await native.close()
+      try FileManager.default.removeItem(at: root)
+    }
+    let request = try await native.prepare(name: "Founder Phone Fixture")
+    let replay = try await native.prepare(name: "Founder Phone Fixture")
+    XCTAssertEqual(request, replay)
+    XCTAssertNotNil(request["request_id"]?.string)
+    XCTAssertNotNil(request["ssh_key"]?.string)
+    XCTAssertNotNil(request["auth_key"]?.string)
+    XCTAssertFalse(String(decoding: try request.encoded(), as: UTF8.self).contains("PRIVATE KEY"))
+    let attributes = try FileManager.default.attributesOfItem(
+      atPath: path.appendingPathComponent("identity/device.json").path)
+    XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    do {
+      _ = try await native.prepare(name: "Different Phone")
+      XCTFail("Preparing a different identity must not replace retained keys.")
+    } catch { XCTAssertEqual((error as? CLIFailure)?.code, "conflict") }
+    try await native.stop()
+    let afterStop = try await native.prepare(name: "Founder Phone Fixture")
+    XCTAssertEqual(afterStop, request)
+  }
+
+  func testPreviewForegroundLifecyclePreservesExactProposalWithoutInference() async throws {
+    let root = try directory()
+    let preview = PreviewCLI()
+    let session = MobileSession(preview: true, root: root, client: preview)
+    await session.activate()
+    XCTAssertTrue(session.manualAvailable)
+    let mutation = Mutation(
+      .messageSend,
+      body: .object([
+        "recipient_id": .string(PreviewIDs.ember), "body": .string("A fictional phone message."),
+        "kind": .string("direct"), "origin": .string("human"), "response_requested": .bool(false),
+      ]))
+    let proposal = try await session.model.perform(mutation)
+    XCTAssertEqual(proposal.state, .accepted)
+    await session.suspend()
+    XCTAssertFalse(session.foreground)
+    XCTAssertFalse(session.model.connected)
+    XCTAssertFalse(session.manualAvailable)
+    await session.activate()
+    XCTAssertTrue(session.manualAvailable)
+    XCTAssertEqual(session.model.proposals.first?.id, proposal.id)
+    XCTAssertEqual(session.model.proposals.first?.state, .accepted)
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+}

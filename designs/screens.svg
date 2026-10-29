@@ -1,0 +1,295 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="2020" viewBox="0 0 1400 2020" role="img" aria-labelledby="title description">
+  <title id="title">Foundation iOS six-screen interface design</title>
+  <desc id="description">Static mobile design board with Home dashboard, Tasks, full task detail, private message reply, shared note editor and More navigation. Manual inputs remain visible and full information is reachable. The app is a foreground Founder device; all data is fictional.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #203244; }
+      .board-title { font-size: 32px; font-weight: 650; letter-spacing: -0.8px; }
+      .title { font-size: 27px; font-weight: 650; letter-spacing: -0.5px; }
+      .heading { font-size: 17px; font-weight: 600; }
+      .body { font-size: 14px; }
+      .small { font-size: 12px; }
+      .muted { fill: #607184; }
+      .label { font-size: 10px; font-weight: 650; letter-spacing: 1px; fill: #657587; }
+      .link { fill: #116c65; font-size: 13px; font-weight: 600; }
+      .card { fill: #ffffff; stroke: #dee5ec; }
+      .rule { stroke: #e7ecf1; }
+      .tab { font-size: 10px; fill: #657587; }
+      .active { fill: #116c65; }
+      .mono { font-family: "SFMono-Regular", Consolas, monospace; font-size: 13px; }
+    </style>
+    <filter id="shadow" x="-10%" y="-5%" width="120%" height="115%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#203244" flood-opacity="0.09"/>
+    </filter>
+    <symbol id="phone" viewBox="0 0 390 844">
+      <rect x="0" y="0" width="390" height="844" rx="36" fill="#f5f7fa" stroke="#d4dee8" filter="url(#shadow)"/>
+      <path d="M36 0H354Q390 0 390 36V56H0V36Q0 0 36 0Z" fill="#ffffff"/>
+      <rect x="133" y="10" width="124" height="28" rx="14" fill="#182532"/>
+      <text x="27" y="31" font-size="13" font-weight="650">9:41</text>
+      <path d="M299 29V25M304 29V22M309 29V19" stroke="#203244" stroke-width="2.5"/>
+      <path d="M318 22Q325 16 332 22M321 25Q325 21 329 25" stroke="#203244" stroke-width="1.5" fill="none"/>
+      <rect x="341" y="19" width="21" height="11" rx="3" fill="none" stroke="#203244"/>
+      <rect x="343" y="21" width="16" height="7" rx="1" fill="#203244"/>
+      <path d="M364 22V27" stroke="#203244" stroke-width="2"/>
+      <path d="M1 762H389V808Q389 843 354 843H36Q1 843 1 808Z" fill="#ffffff"/>
+      <path d="M1 762H389" stroke="#e0e7ee"/>
+      <path d="M29 789L39 781L49 789V798H42V792H36V798H29Z" fill="none" stroke="#718195" stroke-width="1.5"/>
+      <rect x="108" y="782" width="18" height="16" rx="3" fill="none" stroke="#718195" stroke-width="1.5"/>
+      <path d="M112 787H122M112 792H120" stroke="#718195" stroke-width="1.5"/>
+      <path d="M186 783H204V798H186ZM186 792H191L193 795H197L199 792H204" fill="none" stroke="#718195" stroke-width="1.5"/>
+      <path d="M265 781H277L282 786V799H265ZM277 781V787H282M269 791H277M269 795H277" fill="none" stroke="#718195" stroke-width="1.5"/>
+      <circle cx="341" cy="790" r="2" fill="#718195"/>
+      <circle cx="351" cy="790" r="2" fill="#718195"/>
+      <circle cx="361" cy="790" r="2" fill="#718195"/>
+      <text x="39" y="817" text-anchor="middle" class="tab">Home</text>
+      <text x="117" y="817" text-anchor="middle" class="tab">Tasks</text>
+      <text x="195" y="817" text-anchor="middle" class="tab">Inbox</text>
+      <text x="273" y="817" text-anchor="middle" class="tab">Notes</text>
+      <text x="351" y="817" text-anchor="middle" class="tab">More</text>
+      <rect x="137" y="831" width="116" height="4" rx="2" fill="#243342"/>
+    </symbol>
+  </defs>
+  <rect width="1400" height="2020" fill="#eaf0f4"/>
+  <text x="48" y="47" class="board-title">Foundation, wherever you are.</text>
+  <text x="48" y="76" font-size="15" class="muted">Native iOS / foreground Founder device / spacious views, full details and deliberate manual inputs</text>
+  <text x="1352" y="47" text-anchor="end" class="small muted">STATIC DESIGN DRAFT</text>
+  <text x="48" y="114" class="label">01 / HOME DASHBOARD</text>
+  <text x="505" y="114" class="label">02 / TASK LIST + FILTERS</text>
+  <text x="962" y="114" class="label">03 / FULL TASK DETAIL</text>
+
+  <g transform="translate(48 134)">
+    <use href="#phone" width="390" height="844"/>
+    <text x="24" y="69" class="label">FOUNDATION / FOUNDER DEVICE</text>
+    <text x="24" y="101" class="title">Good evening, Mira.</text>
+    <text x="24" y="125" class="body muted">This iPhone / foreground runtime</text>
+    <rect x="20" y="145" width="350" height="91" rx="14" fill="#e7f3ef" stroke="#d4e7df"/>
+    <circle cx="41" cy="170" r="5" fill="#16776e"/>
+    <text x="55" y="175" class="heading" style="fill:#116c65">Manual mode</text>
+    <rect x="264" y="154" width="90" height="44" rx="8" fill="#ffffff" stroke="#c9ded6"/>
+    <text x="309" y="181" text-anchor="middle" class="small" font-weight="600">Resume AI</text>
+    <text x="36" y="205" class="body">Human controls are available.</text>
+    <text x="36" y="224" class="small muted">Mode is shared across Founder devices.</text>
+    <rect x="20" y="254" width="168" height="112" rx="14" class="card"/>
+    <text x="36" y="280" class="small muted">Pending inbox</text>
+    <text x="36" y="323" font-size="34" font-weight="600">3</text>
+    <text x="36" y="348" class="small muted">in the loaded page</text>
+    <rect x="202" y="254" width="168" height="112" rx="14" class="card"/>
+    <text x="218" y="280" class="small muted">Assigned tasks</text>
+    <text x="218" y="323" font-size="34" font-weight="600">5</text>
+    <text x="218" y="348" class="small muted">loaded / current filter</text>
+    <rect x="20" y="384" width="350" height="174" rx="14" class="card"/>
+    <text x="36" y="411" class="label">LATEST SHARED RESULT</text>
+    <text x="36" y="442" class="heading">Polish the onboarding flow</text>
+    <rect x="36" y="458" width="94" height="26" rx="13" fill="#eaf0fb"/>
+    <text x="83" y="476" text-anchor="middle" class="small" style="fill:#375d99">Completed</text>
+    <text x="36" y="508" class="body">Awaiting independent verification</text>
+    <text x="36" y="533" class="small muted">Agent report / observed 12 sec ago</text>
+    <text x="24" y="590" class="heading">Make your next move</text>
+    <rect x="20" y="608" width="168" height="46" rx="11" fill="#16776e"/>
+    <text x="104" y="637" text-anchor="middle" class="body" style="fill:#fff;font-weight:600">Message</text>
+    <rect x="202" y="608" width="168" height="46" rx="11" class="card"/>
+    <text x="286" y="637" text-anchor="middle" class="body" font-weight="600">Create task</text>
+    <rect x="20" y="671" width="350" height="45" rx="11" class="card"/>
+    <text x="36" y="699" class="body">Shared notes &amp; full status</text>
+    <text x="351" y="699" text-anchor="end" class="link">&gt;</text>
+    <text x="24" y="744" class="small muted">Refreshes while the app is active.</text>
+    <path d="M29 789L39 781L49 789V798H42V792H36V798H29Z" fill="#16776e" stroke="#16776e" stroke-width="1.5"/>
+    <text x="39" y="817" text-anchor="middle" class="tab active" font-weight="650">Home</text>
+  </g>
+
+  <g transform="translate(505 134)">
+    <use href="#phone" width="390" height="844"/>
+    <text x="24" y="95" class="title">Tasks</text>
+    <rect x="322" y="65" width="44" height="44" rx="13" fill="#16776e"/>
+    <path d="M336 87H352M344 79V95" stroke="#ffffff" stroke-width="2"/>
+    <rect x="20" y="122" width="153" height="35" rx="17" fill="#e6f2ef"/>
+    <text x="96" y="145" text-anchor="middle" class="small" style="fill:#116c65;font-weight:600">Assigned to me</text>
+    <rect x="183" y="122" width="91" height="35" rx="17" class="card"/>
+    <text x="228" y="145" text-anchor="middle" class="small">Fieldwork</text>
+    <rect x="284" y="122" width="86" height="35" rx="17" class="card"/>
+    <text x="327" y="145" text-anchor="middle" class="small">Status</text>
+    <rect x="20" y="174" width="350" height="42" rx="11" fill="#edf1f6"/>
+    <text x="37" y="201" class="body muted">Filter loaded tasks</text>
+    <text x="24" y="244" class="small muted">5 loaded / current filter</text>
+    <rect x="20" y="261" width="350" height="125" rx="14" class="card"/>
+    <text x="36" y="290" class="heading">Polish the onboarding flow</text>
+    <text x="36" y="316" class="small muted">Fieldwork / Mira / Priority 2</text>
+    <rect x="36" y="334" width="94" height="26" rx="13" fill="#eaf0fb"/>
+    <text x="83" y="352" text-anchor="middle" class="small" style="fill:#375d99">Completed</text>
+    <text x="141" y="352" class="small muted">Awaiting verification</text>
+    <rect x="20" y="402" width="350" height="125" rx="14" class="card"/>
+    <text x="36" y="431" class="heading">Clarify the review checklist</text>
+    <text x="36" y="457" class="small muted">Fieldwork / Mira / Priority 2</text>
+    <rect x="36" y="475" width="74" height="26" rx="13" fill="#faf0df"/>
+    <text x="73" y="493" text-anchor="middle" class="small" style="fill:#8a6023">Paused</text>
+    <text x="123" y="493" class="small muted">A question needs an answer</text>
+    <rect x="20" y="543" width="350" height="109" rx="14" class="card"/>
+    <text x="36" y="572" class="heading">Review the project brief</text>
+    <text x="36" y="598" class="small muted">Fieldwork / Mira / Priority 3</text>
+    <rect x="36" y="613" width="59" height="25" rx="12" fill="#edf1f6"/>
+    <text x="65" y="630" text-anchor="middle" class="small muted">Todo</text>
+    <rect x="20" y="674" width="350" height="45" rx="11" class="card"/>
+    <text x="195" y="702" text-anchor="middle" class="link">Load more</text>
+    <text x="24" y="744" class="small muted">Open any task for every field and history.</text>
+    <rect x="108" y="782" width="18" height="16" rx="3" fill="#16776e" stroke="#16776e"/>
+    <path d="M112 787H122M112 792H120" stroke="#ffffff" stroke-width="1.5"/>
+    <text x="117" y="817" text-anchor="middle" class="tab active" font-weight="650">Tasks</text>
+  </g>
+
+  <g transform="translate(962 134)">
+    <use href="#phone" width="390" height="844"/>
+    <text x="24" y="77" class="link">&lt; Tasks</text>
+    <text x="363" y="77" text-anchor="end" class="link">More...</text>
+    <text x="24" y="118" class="title">Polish the</text>
+    <text x="24" y="151" class="title">onboarding flow</text>
+    <text x="24" y="178" class="body muted">Fieldwork / assigned to Mira</text>
+    <rect x="20" y="195" width="94" height="26" rx="13" fill="#eaf0fb"/>
+    <text x="67" y="213" text-anchor="middle" class="small" style="fill:#375d99">Completed</text>
+    <text x="126" y="213" class="small muted">Awaiting verification</text>
+    <text x="24" y="247" class="small muted">Spec 7 / Result 2 / Revision 12</text>
+    <rect x="20" y="267" width="350" height="133" rx="14" class="card"/>
+    <text x="36" y="295" class="label">INSTRUCTIONS</text>
+    <text x="36" y="325" class="body">Make the first project experience clear.</text>
+    <text x="36" y="348" class="body">Preserve context and easy manual input.</text>
+    <text x="36" y="380" class="link">Read all instructions &gt;</text>
+    <rect x="20" y="416" width="350" height="111" rx="14" class="card"/>
+    <text x="36" y="444" class="label">ACCEPTANCE CRITERIA</text>
+    <text x="36" y="473" class="body">Explicit empty/loading/blocked states.</text>
+    <text x="36" y="507" class="link">Read every criterion &gt;</text>
+    <rect x="20" y="543" width="350" height="136" rx="14" class="card"/>
+    <text x="36" y="572" class="body">Discussion &amp; comments</text>
+    <text x="351" y="572" text-anchor="end" class="link">&gt;</text>
+    <path d="M36 589H354" class="rule"/>
+    <text x="36" y="616" class="body">Runs, result &amp; approvals</text>
+    <text x="351" y="616" text-anchor="end" class="link">&gt;</text>
+    <path d="M36 633H354" class="rule"/>
+    <text x="36" y="661" class="body">History &amp; all technical details</text>
+    <text x="351" y="661" text-anchor="end" class="link">&gt;</text>
+    <rect x="20" y="697" width="168" height="46" rx="11" fill="#16776e"/>
+    <text x="104" y="726" text-anchor="middle" class="body" style="fill:#fff;font-weight:600">Add comment</text>
+    <rect x="202" y="697" width="168" height="46" rx="11" class="card"/>
+    <text x="286" y="726" text-anchor="middle" class="body" font-weight="600">Edit details</text>
+    <rect x="108" y="782" width="18" height="16" rx="3" fill="#16776e" stroke="#16776e"/>
+    <path d="M112 787H122M112 792H120" stroke="#ffffff" stroke-width="1.5"/>
+    <text x="117" y="817" text-anchor="middle" class="tab active" font-weight="650">Tasks</text>
+  </g>
+
+  <text x="48" y="1080" class="label">04 / CONVERSATION + MANUAL REPLY</text>
+  <text x="505" y="1080" class="label">05 / NOTES + MANUAL PUBLISHING</text>
+  <text x="962" y="1080" class="label">06 / MORE / COMPLETE INFORMATION ACCESS</text>
+
+  <g transform="translate(48 1100)">
+    <use href="#phone" width="390" height="844"/>
+    <text x="24" y="76" class="link">&lt; Inbox</text>
+    <text x="24" y="111" class="title">Atlas</text>
+    <text x="24" y="135" class="body muted">Private conversation / Mira and Atlas</text>
+    <rect x="20" y="154" width="350" height="118" rx="14" class="card"/>
+    <text x="36" y="182" class="body">Read: not acknowledged</text>
+    <text x="36" y="207" class="small muted">Disposition: pending / direct message</text>
+    <rect x="36" y="216" width="118" height="44" rx="8" fill="#f4f7fa" stroke="#dce4ec"/>
+    <text x="95" y="243" text-anchor="middle" class="small">Mark read</text>
+    <rect x="166" y="216" width="143" height="44" rx="8" fill="#f4f7fa" stroke="#dce4ec"/>
+    <text x="237" y="243" text-anchor="middle" class="small">Mark handled...</text>
+    <rect x="20" y="291" width="328" height="135" rx="14" fill="#eaf0f7"/>
+    <text x="36" y="318" class="small muted">Atlas / 4 minutes ago</text>
+    <text x="36" y="348" class="body">The changes are ready for review.</text>
+    <text x="36" y="372" class="body">Please inspect the exact result.</text>
+    <text x="36" y="405" class="link">Open task and evidence &gt;</text>
+    <rect x="20" y="448" width="350" height="247" rx="14" class="card"/>
+    <text x="36" y="478" class="heading">Reply to Atlas</text>
+    <text x="352" y="477" text-anchor="end" class="small muted">Draft</text>
+    <rect x="36" y="495" width="318" height="84" rx="8" fill="#fbfcfe" stroke="#d6dfe8"/>
+    <text x="49" y="522" class="body">Thanks. I will review the current</text>
+    <text x="49" y="546" class="body">specification and result first.</text>
+    <rect x="36" y="597" width="16" height="16" rx="3" fill="#fff" stroke="#9cabb9"/>
+    <text x="62" y="610" class="small">Request an AI response</text>
+    <text x="36" y="628" class="small muted">Off by default / separate inference choice.</text>
+    <rect x="36" y="640" width="318" height="44" rx="8" fill="#16776e"/>
+    <text x="195" y="667" text-anchor="middle" class="small" style="fill:#fff;font-weight:600">Send reply</text>
+    <text x="24" y="727" class="small muted">Opening a conversation never marks it read.</text>
+    <text x="24" y="746" class="small muted">Manual mode / no reply sent yet.</text>
+    <path d="M186 783H204V798H186ZM186 792H191L193 795H197L199 792H204" fill="#16776e" stroke="#16776e" stroke-width="1.5"/>
+    <text x="195" y="817" text-anchor="middle" class="tab active" font-weight="650">Inbox</text>
+  </g>
+
+  <g transform="translate(505 1100)">
+    <use href="#phone" width="390" height="844"/>
+    <text x="24" y="95" class="title">Notes</text>
+    <text x="366" y="92" text-anchor="end" class="link">Context</text>
+    <rect x="20" y="116" width="108" height="34" rx="17" fill="#e6f2ef"/>
+    <text x="74" y="138" text-anchor="middle" class="small" style="fill:#116c65;font-weight:600">Company</text>
+    <rect x="139" y="116" width="108" height="34" rx="17" class="card"/>
+    <text x="193" y="138" text-anchor="middle" class="small">Projects</text>
+    <rect x="258" y="116" width="112" height="34" rx="17" class="card"/>
+    <text x="314" y="138" text-anchor="middle" class="small">Agents</text>
+    <text x="24" y="178" class="link">Shared with the team</text>
+    <text x="24" y="201" class="small muted">Revision 8 / Mira / manual mode</text>
+    <rect x="20" y="220" width="350" height="291" rx="14" class="card"/>
+    <rect x="36" y="236" width="72" height="29" rx="7" fill="#e6f2ef"/>
+    <text x="72" y="256" text-anchor="middle" class="small" style="fill:#116c65;font-weight:600">Write</text>
+    <text x="137" y="256" class="small muted">Preview</text>
+    <text x="254" y="256" class="small muted">History</text>
+    <path d="M36 280H354" class="rule"/>
+    <text x="36" y="309" class="mono" font-weight="600"># Our mission</text>
+    <text x="36" y="338" class="mono">Build dependable tools that</text>
+    <text x="36" y="363" class="mono">make complex work feel clear.</text>
+    <text x="36" y="408" class="mono" font-weight="600">## Working principles</text>
+    <text x="36" y="437" class="mono">- Keep full context available.</text>
+    <text x="36" y="464" class="mono">- Verify the exact result.</text>
+    <text x="36" y="493" class="small muted">Full editor scrolls / draft stays local.</text>
+    <rect x="20" y="530" width="350" height="96" rx="14" class="card"/>
+    <text x="36" y="557" class="small muted">Reason for publication</text>
+    <rect x="36" y="570" width="318" height="39" rx="8" fill="#fbfcfe" stroke="#d6dfe8"/>
+    <text x="49" y="595" class="body">Clarify our shared principles.</text>
+    <rect x="20" y="647" width="350" height="46" rx="11" fill="#16776e"/>
+    <text x="195" y="676" text-anchor="middle" class="body" style="fill:#fff;font-weight:600">Publish changes</text>
+    <text x="24" y="722" class="small muted">Based on revision 8 / conflicts keep your draft.</text>
+    <text x="24" y="744" class="small muted">Private writing lives in Local knowledge.</text>
+    <path d="M265 781H277L282 786V799H265Z" fill="#16776e" stroke="#16776e"/>
+    <path d="M269 791H277M269 795H277" stroke="#fff" stroke-width="1.5"/>
+    <text x="273" y="817" text-anchor="middle" class="tab active" font-weight="650">Notes</text>
+  </g>
+
+  <g transform="translate(962 1100)">
+    <use href="#phone" width="390" height="844"/>
+    <text x="24" y="95" class="title">More</text>
+    <rect x="20" y="116" width="350" height="80" rx="14" class="card"/>
+    <rect x="36" y="136" width="40" height="40" rx="12" fill="#16776e"/>
+    <text x="56" y="162" text-anchor="middle" font-size="21" font-weight="650" style="fill:#fff">M</text>
+    <text x="91" y="145" class="heading">Mira / Founder</text>
+    <text x="91" y="168" class="small muted">This iPhone / foreground runtime</text>
+    <text x="24" y="229" class="label">ALL INFORMATION, NOT JUST THE DASHBOARD</text>
+    <rect x="20" y="246" width="350" height="448" rx="14" class="card"/>
+    <text x="38" y="280" class="body">Agents</text>
+    <text x="351" y="280" text-anchor="end" class="link">&gt;</text>
+    <path d="M38 302H354" class="rule"/>
+    <text x="38" y="336" class="body">Projects</text>
+    <text x="351" y="336" text-anchor="end" class="link">&gt;</text>
+    <path d="M38 358H354" class="rule"/>
+    <text x="38" y="392" class="body">Activity &amp; mentions</text>
+    <text x="351" y="392" text-anchor="end" class="link">&gt;</text>
+    <path d="M38 414H354" class="rule"/>
+    <text x="38" y="448" class="body">Founder devices</text>
+    <text x="351" y="448" text-anchor="end" class="link">&gt;</text>
+    <path d="M38 470H354" class="rule"/>
+    <text x="38" y="504" class="body">This iPhone &amp; local knowledge</text>
+    <text x="351" y="504" text-anchor="end" class="link">&gt;</text>
+    <path d="M38 526H354" class="rule"/>
+    <text x="38" y="560" class="body">Sessions &amp; assistance</text>
+    <text x="351" y="560" text-anchor="end" class="link">&gt;</text>
+    <path d="M38 582H354" class="rule"/>
+    <text x="38" y="616" class="body">Diagnostics &amp; maintenance</text>
+    <text x="351" y="616" text-anchor="end" class="link">&gt;</text>
+    <path d="M38 638H354" class="rule"/>
+    <text x="38" y="672" class="body">Help &amp; connection details</text>
+    <text x="351" y="672" text-anchor="end" class="link">&gt;</text>
+    <text x="24" y="724" class="small muted">Phone-local data is not synchronized Mac state.</text>
+    <text x="24" y="746" class="small muted">Unsupported native tools are labelled explicitly.</text>
+    <circle cx="341" cy="790" r="2.4" fill="#16776e"/>
+    <circle cx="351" cy="790" r="2.4" fill="#16776e"/>
+    <circle cx="361" cy="790" r="2.4" fill="#16776e"/>
+    <text x="351" y="817" text-anchor="middle" class="tab active" font-weight="650">More</text>
+  </g>
+  <text x="48" y="1982" font-size="14" class="muted">Fictional data. These are review artboards, not a working app. No commands, publishing, inference or device enrollment has occurred.</text>
+  <text x="48" y="2007" class="small muted">Native runtime embedding, identity/SSH adaptation, suspension safety and device qualification remain explicit implementation gates after macOS.</text>
+</svg>

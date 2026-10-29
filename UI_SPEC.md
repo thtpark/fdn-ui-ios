@@ -1,0 +1,197 @@
+# iOS UI draft
+
+Status: **native development app implemented; physical/live qualification is
+separate**. The linked SVGs and preview names/messages/states remain fictional.
+
+See the [six-screen visual draft](designs/screens.svg) and
+[platform/embedded-runtime plan](PLAN.md).
+
+## 1. Experience
+
+Use the same spacious visual hierarchy as macOS, adapted to touch:
+large section headings, generously padded cards, readable content and obvious
+manual inputs. A small screen must not mean a reduced-information app.
+
+Summaries open full details, technical information and histories. Long documents
+scroll/reflow; do not replace instructions with abbreviated summaries. Human
+writing uses full-screen sheets and a normal keyboard, not an imitation terminal.
+
+Proposed minimum: iOS 17+, subject to the runtime feasibility/build gate.
+Support iPhone safe areas and iPad layouts; tablet gets sidebar/split navigation.
+
+## 2. Navigation
+
+Five tabs:
+
+```text
+Home     Tasks     Inbox     Notes     More
+```
+
+- Home: identity, mode, needs-attention cards, current work, quick actions.
+- Tasks: filters/list, project context, all task details and discussion.
+- Inbox: Pending/Received/Sent, original-root conversations and per-message receipts.
+- Notes: shared scopes, context/history and local-knowledge shortcut.
+- More: Agents, Projects, Activity & mentions, Founder devices, This iPhone,
+  Local knowledge, Sessions & assistance, Diagnostics/maintenance, Help,
+  Connection/runtime information.
+
+Each More destination is a real full view, not a placeholder "coming soon"
+used to conceal data that the supported CLI can already expose. Platform-
+unsupported information/actions have a labelled explanation.
+
+Use standard stack navigation. A detail can push related project/agent/task
+views while Back retains scroll/filter/draft context.
+
+## 3. Screen A: Home
+
+Visual hierarchy:
+
+1. Header: Foundation, Founder name, this phone's device binding.
+2. Explicit **Foreground runtime** / connection / freshness label.
+3. Passive mode card: authoritative Manual or AI and attribution; explicit
+   Founder mode actions stay in agent details, not a global AI button.
+4. Spacious attention cards: loaded pending inbox, assigned task subset, mentions.
+5. Current work card: actual shared-agent observation, source/time, exact task/
+   result state, separate from this phone's local foreground runtime.
+6. Quick actions in manual: Message, Create task, Open notes.
+7. View all status/details link, including blockers and unknown observations.
+
+Never imply that this phone ran an observed desktop task or has its own
+independent Founder work slot. Agent mode changes apply to all Founder devices.
+
+## 4. Screen B: Tasks
+
+- Large title and native filter controls for project/assignee/status/archive.
+- "Assigned to me" as a filter, not an assumption that all work is local.
+- Comfortable task cards with exact status, project, assignee, priority.
+- Search says "Filter loaded tasks"; pagination says how many are loaded.
+- New task is visible in manual and locked with explanation in ai.
+- Completed has the secondary label "Awaiting verification", not Done.
+
+## 5. Screen C: Full task detail and manual input
+
+Show title, exact state, project, assignee and current revision/generations.
+Sections open complete content:
+
+- Instructions and acceptance criteria.
+- Original-root comment conversations, replies and mentions.
+- Worklogs in their own section, never interleaved with comment rows.
+- Runs/result evidence, execution versus verification and attempts.
+- Readiness, blockers/questions, approvals/policy.
+- Workspace reference, provider/model, parent/repetitive/archive/priority data.
+- Latest three retained history snapshots.
+- All safe technical fields and timestamps.
+
+Use a pinned bottom action area, not overlapping scrolling text:
+Add comment and Edit details when eligible. More actions exposes typed
+assignment/provider/status/readiness/verification forms, never an arbitrary
+status picker with in-progress/completed/done.
+
+Editors:
+
+- A full-screen sheet with Cancel, clear action title, and Publish/Save.
+- Task edit includes full title/instructions/criteria, priority/importance and
+  required reason; show the basis revision and approval invalidation warning.
+- Comment editor is a normal multiline input with reply/mention support.
+- Current task/project/result context is reviewed before an approval decision.
+- Keyboard-safe layout, text selection, local draft preservation, and an
+  explicit unsent-changes decision on dismissal.
+- Mode/authority loss preserves text and locks submission.
+
+The static detail artboard shows entry points; it is not an editable native UI.
+
+## 6. Screen D: Inbox and replies
+
+- Pending/Received/Sent mailbox filters, urgent filtering and retained paging.
+- Group by the actual starting message, not merely the other agent; fetch
+  original context outside the current folder/page read-only.
+- No automatic read acknowledgement on selection/scroll.
+- Thread view shows actual parties, exact kind, disposition, `read_at`, expiry
+  and response lifecycle as separate fields.
+- Explicit Mark read and Mark handled/Defer actions in manual when allowed.
+- Compose/reply sheet with recipient, message body, optional urgent and
+  **Request an AI response** off by default.
+- Reply retains the existing parties/reference. Sent uses real server history,
+  not an artificial app-local archive.
+- Retained messages can open by ID. Diagnose is read-only and party-private.
+- Protected authentication/permission notices show safe metadata and actual
+  expiry, not a credential form or copied secret-bearing sign-in URL.
+
+Delivery/read/handled/completed are never collapsed into one checkmark.
+
+## 7. Screen E: Notes
+
+Shared scopes: Company, Projects, Agents.
+Display **Shared with the team**, exact scope/target, author/time and revision.
+
+Read view shows complete Markdown and context ordering. Write opens a large
+native editor, preview toggle, UTF-8 byte budget, revision basis, change reason
+and Publish. No auto-save to server, automatic clear, silent conflict overwrite,
+remote image fetch or skill/reference installation.
+
+History says "Latest three retained snapshots." Clear document is explicit.
+Explain that publication applies to future new invocations, not a current
+pinned call or task approval.
+
+Local knowledge is separately labelled **Private to this iPhone** with actual
+memory/skill/knowledge kind, selection/archive/revision. Do not display a Mac's
+private knowledge as if it were synchronized to this phone.
+
+## 8. Screen F: More and complete information access
+
+- **Agents:** full shared registry and public details; saved authorized diagnostics,
+  never unrelated private inboxes.
+- **Projects:** all project details, authority/delegation, epoch/revision/archive,
+  scoped task/note navigation and eligible manual editing.
+- **Activity & mentions:** shared changes and own exact-generation attention.
+- **Founder devices:** current enrolled/revoked bindings and phone identity;
+  no imaginary per-device mode or worker-health API.
+- **This iPhone:** app/runtime version/source/capabilities, connection, supported
+  local state; mobile foreground host is not a desktop daemon.
+- **Local knowledge:** complete phone-local supported writing/history.
+- **Sessions & assistance:** authorized metadata and retained grant/expiry;
+  terminal/VNC opening is unavailable.
+- **Diagnostics/maintenance:** safe saved results/operation states where allowed;
+  no reset/repair/native upgrade controls.
+- **Help/connection:** offline guide, enrolled public identity and explicit
+  configuration/profile workflow. No arbitrary remote-Mac CLI endpoint.
+
+Additional agent-scoped saved diagnostics are labelled as shared-agent reports,
+not per-device observations. Every unsupported platform feature explains why.
+
+## 9. Mode, offline, conflict and lifecycle states
+
+Use the same authoritative mode/write rules as macOS:
+
+- AI: viewing only, human inputs visibly locked; Founder can deliberately pause.
+- Manual: writing available only with current identity/mode/operation authority.
+- Unknown/offline/revoked: retain local drafts, lock dispatch, show exact reason.
+- Pending pause: don't optimistically unlock or claim native work stopped.
+- Conflict: full-screen current-versus-draft comparison and deliberate new
+  proposal/revision after review.
+- Interrupted send: Outcome unknown with the retained action reference and
+  explicit reconciliation; no automatic send on return to foreground.
+- Empty data: only after successful empty response, not an error fallback.
+- Foreground return: reconnect/revalidate; cached data clearly labelled stale.
+- Background: preserve drafts/proposals and show no promise of continuous
+  daemon operation, inbox delivery, badging or provider execution.
+
+Do not add an independent local "manual mode" switch. State the shared-device
+effect before changing Founder mode. The server's existing concurrent-mode
+mutation caveat remains; the UI does not invent an atomic mode-bound command.
+
+## 10. Native/accessibility/privacy rules
+
+- System light/dark appearance and semantic colors; the visual draft shows light.
+- At least 44-point touch targets, readable body typography, Dynamic Type,
+  VoiceOver labels/headings, sufficient contrast, text+icon statuses.
+- Real safe areas, sheet detents where appropriate, keyboard avoidance and
+  landscape/iPad reflow. Large text may turn grids into stacked cards.
+- No color-only state, swipe-only critical action, automatic shared publishing,
+  surprise AI response request, or destructive gesture without confirmation.
+- Privacy overlay for app switcher, body-free notification previews, deliberate
+  redacted export, no default telemetry or secret clipboard transfer.
+
+The SVG is a review board, not working SwiftUI or a clickable prototype.
+Native keyboard/sheets, dark mode and error variants are specified requirements
+for later implementation and validation, not features proved by these images.

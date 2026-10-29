@@ -1,1 +1,149 @@
-# fdn-ui-ios
+# Foundation for iOS
+
+A native SwiftUI **foreground Founder-device app**, development version 0.1.0.
+The app and source-bound embedded Go runtime build for arm64 iOS devices and
+simulators. This is not a production or physical-device qualification claim.
+
+## Architecture and compatibility
+
+The package links Foundation **0.3.13 development source**, based on commit
+`634b2a6a86e12ac99c018476af11cc7f4ac5ae12` plus the current mobile changes.
+Application/API schema 2, native protocol 2, server SQL8 and local SQL1 remain
+unchanged. No installed Foundation services are updated by this app.
+
+- Actual CLI reads/manual dispatch and durable exact proposals run inside the
+  app-linked Go framework. The adapted service host manages foreground
+  identity/owner lifecycle, not the desktop `agent-service serve` controller.
+- Pinned in-process SSH, inner mutual TLS and native protobuf are retained.
+  An app-private capability attachment reuses the identity proxy's existing
+  method/path/principal checks, without a fake Unix peer or TCP control listener.
+  An iOS-only inode-pinned private-root capability accommodates Apple-managed
+  sandbox ancestors while retaining owner-only files and rejecting child/path
+  substitution. Desktop private-state ancestry checks remain unchanged.
+- Shared [FoundationCore](../fdn-ui-macos/Sources/FoundationCore) owns DTOs,
+  commands, editors, threaded projections, paging, manual policy and protected
+  draft/proposal persistence. No second Swift business API or authoritative
+  database is introduced.
+- One bounded, blocking in-process observer delivers active-interest snapshots.
+  There is no UI polling loop or subprocess per command.
+
+No Mac relay, copied desktop keys/provider authentication, process-global HOME
+changes, second controller/work slot, provider inference, native control receiver
+or desktop-health publisher is used.
+
+## Build and preview
+
+Requires Apple Silicon, Xcode with the iOS SDK, Go 1.27+, Swift 6 and XcodeGen.
+Keep this checkout beside `fdn` and `fdn-ui-macos`.
+
+```sh
+bash scripts/build-app.sh
+```
+
+The script builds device/simulator/macOS-test slices into
+`Artifacts/FoundationRuntime.xcframework`, records non-secret source/version/hash
+metadata, generates the project from [project.yml](project.yml), creates the
+floating-diamond app icon and builds the simulator app. Frameworks, generated
+projects and build products are ignored, not checked-in or downloaded releases.
+Signing is disabled for this development build.
+
+Install on a **dedicated** simulator using its actual identifier:
+
+```sh
+xcrun simctl install "$SIMULATOR_ID" .build/xcode/Build/Products/Debug-iphonesimulator/Foundation.app
+xcrun simctl launch "$SIMULATOR_ID" dev.foundation.mobile --preview
+```
+
+Preview uses fictional data: 144 messages in distinct original-root
+conversations, three tasks with paged comments/worklogs, notes and agents.
+No live identity, endpoint or provider is used. Domain changes are in memory;
+drafts/proposals use an isolated temporary preview directory.
+
+## Implemented screens and manual workflows
+
+- Home: identity, passive agent-wide mode, foreground connectivity, loaded-scope
+  attention, shared task observations and manual entry points.
+- Tasks: filters, full instructions/criteria, original-root comment threads,
+  separate Worklogs, runs/results, retained history, policies and technical data.
+- Inbox: Pending/Received/Sent, distinct conversations with the same agent,
+  original-message context across pages, dated replies and per-message actions.
+  Opening never acknowledges reading.
+- Notes: company/project/agent documents, timestamps, revisions, history and
+  intentional publishing.
+- More: agents/projects, activity/mentions, Founder-device metadata, private
+  phone-local knowledge, saved diagnostics, session/grant metadata, offline
+  guide, retained proposals and explicit unsupported capabilities.
+- Native editor sheets: Cancel, dirty-change confirmation, draft preservation,
+  keyboard-safe text inputs and fresh manual/identity/revision checks. Exact
+  lost-response proposals are retained for deliberate reconciliation; no
+  replacement operation or automatic inference/retry is generated.
+- iPhone navigation and iPad split navigation, visible timestamps, Dynamic Type
+  and standard native controls.
+
+The existing ordinary-write mode race is unchanged: UI/embedded preflight
+checks do not atomically bind a server mutation to the caller's mode revision.
+Disabled controls are not a new server-side guarantee.
+
+## Live identity setup boundary
+
+Live use is separate from preview and has not been performed or qualified.
+Connection offers offline preparation of this phone's fresh keys and export of
+a **signed public request only**. An already authorized Founder must register
+the additional device through the supported workflow and return its approved
+public profile over an approved channel. Import requires explicit review,
+pins trust, and activates only the keys prepared inside this app.
+
+Never import a desktop private key, borrow another computer's application
+identity, or treat a file/message as approval. No timed request expiry is
+asserted; fresh-key recovery, revocation or a changed prepared request/profile
+invalidates the corresponding setup. Actual device enrollment/signing requires
+separate authorization and evidence.
+
+The host runs only while active. Inactive/background/locked transitions lock
+human publishing, flush drafts where possible, cancel owned calls and close the
+owner/observation connection. OS suspension/kill can interrupt cleanup: retained
+exact proposals and server expiry remain authoritative. No background mode,
+APNs relay, permanent delivery or forced desktop-health update is promised.
+
+## Verification and evidence limits
+
+```sh
+bash scripts/build-runtime.sh
+swift test
+swift format lint --strict --recursive Package.swift Sources App Tests UITests
+```
+
+Native UI interaction tests run from the generated Foundation scheme on an
+explicitly selected dedicated simulator. They use preview only and check
+navigation, comment/worklog separation, threaded inboxes and dirty cancellation.
+Go tests cover pinned embedded SSH, private-attachment/proxy boundaries, key
+preparation, cancellation and unsupported-capability rejection. macOS core
+regressions remain part of the change's acceptance.
+
+Observed locally with Xcode 27.1 / Swift 6.4 on an arm64 Mac:
+
+- All Foundation static, unit (including mobile), integration, e2e and stress
+  suites and the locked protocol check passed.
+- All 45 macOS Swift regressions passed without skips against explicitly built
+  current-source CLI/observer fixtures.
+- Three actual Swift/C/Go bridge and foreground-proposal tests passed.
+- Two native iPhone simulator interaction tests passed: actual independent
+  key/public-request preparation without enrollment/network, and preview
+  navigation/threading/worklog separation/dirty cancellation.
+- Simulator and unsigned device app bundles built and report version 0.1.0.
+  The iPad split-navigation preview also ran and was visually inspected.
+
+Local compilation and fixtures are **not** proof of an enrolled physical phone,
+protected-data/network/force-kill recovery, live provider behavior, signed
+installation, production suitability or App Store acceptance. Those remain
+separate gates. The phone cannot execute providers, task claims, shells, Git
+tools, desktop workspaces/inventory, VNC/terminal viewers, host services or
+native maintenance/reset/upgrade controls.
+
+## Design and source references
+
+- [Implementation plan and remaining qualification gates](PLAN.md)
+- [Mobile layouts and interaction contract](UI_SPEC.md)
+- [Original six-screen visual draft](designs/screens.svg)
+- [macOS app and shared core](../fdn-ui-macos/README.md)
+- [Foundation development and native contracts](../fdn/DEVELOPMENT.md)
