@@ -16,8 +16,8 @@ Summaries open full details, technical information and histories. Long documents
 scroll/reflow; do not replace instructions with abbreviated summaries. Human
 writing uses full-screen sheets and a normal keyboard, not an imitation terminal.
 
-Proposed minimum: iOS 17+, subject to the runtime feasibility/build gate.
-Support iPhone safe areas and iPad layouts; tablet gets sidebar/split navigation.
+Minimum: iOS 17+. Support the actual available scene space, including compact/
+expanded iPhone Duo and resizable iPad layouts, not a phone/tablet model check.
 
 ## 2. Navigation
 
@@ -41,6 +41,11 @@ unsupported information/actions have a labelled explanation.
 
 Use standard stack navigation. A detail can push related project/agent/task
 views while Back retains scroll/filter/draft context.
+On iOS 18+, keep one system-adaptive `TabView` hierarchy rather than replacing
+it on a size-class change. Retain each tab's typed navigation path and current
+filters/section outside the layout. iOS 17 keeps a tab/split fallback sharing
+the same navigation state. A size change is not a disconnect or identity switch.
+The visible destination alone selects entity subscriptions.
 
 ## 3. Screen A: Home
 
@@ -86,6 +91,9 @@ Use a pinned bottom action area, not overlapping scrolling text:
 Add comment and Edit details when eligible. More actions exposes typed
 assignment/provider/status/readiness/verification forms, never an arbitrary
 status picker with in-progress/completed/done.
+Reserve the bar's space with the native safe-area bar on iOS 26+, with the
+existing inset fallback on older systems. Adapt the actions' axis for available
+width and accessibility text without calculating safe-area offsets.
 
 Editors:
 
@@ -97,6 +105,8 @@ Editors:
 - Keyboard-safe layout, text selection, local draft preservation, and an
   explicit unsent-changes decision on dismissal.
 - Mode/authority loss preserves text and locks submission.
+- On iOS 27, Publish stays pinned and Cancel has high toolbar visibility
+  priority while resized; older systems retain standard action placements.
 
 The static detail artboard shows entry points; it is not an editable native UI.
 

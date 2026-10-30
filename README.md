@@ -1,6 +1,6 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.1.0.
+A native SwiftUI **foreground Founder-device app**, development version 0.2.0.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
@@ -30,6 +30,35 @@ unchanged. No installed Foundation services are updated by this app.
 No Mac relay, copied desktop keys/provider authentication, process-global HOME
 changes, second controller/work slot, provider inference, native control receiver
 or desktop-health publisher is used.
+
+## iOS 27 and adaptive layouts
+
+The local [Xcode skills](xcode-skills) guide this revision. The minimum stays
+iOS 17; newer APIs are availability-gated rather than raising the minimum.
+
+- iOS 18+ uses one system-adaptive tab/sidebar hierarchy, with independently
+  retained navigation paths, filters, note targets and task sections. Resizing
+  or folding does not create another runtime or reset the selected detail.
+  iOS 17 retains its tab/split-view fallback with the same retained state.
+- Only the selected tab's visible destination owns observation interests;
+  inactive stacks do not replace the selected screen's subscriptions.
+- iOS 27 keeps compose/publish actions pinned and cancellation high-priority
+  when toolbars are constrained. Notices and profile review use item-bound
+  presentations, so the reviewed data and dialog cannot drift apart.
+- Task actions reserve their actual safe area with `safeAreaBar` on iOS 26+,
+  retaining the older inset fallback. Actions stack for narrow/accessibility
+  layouts. No device-model, orientation or symmetric-inset assumptions are used.
+- Long conversations/discussions use lazy stacks. Record and guide rows use
+  stable server/sequence/path identities, with malformed/duplicate identities
+  surfaced explicitly rather than reusing index-based row state.
+- Rapid inactive/active transitions join owned cleanup before reconnecting;
+  navigation and drafts remain app-owned. This does not add background work.
+
+The existing launch screen, four iPad orientations and absent fullscreen opt-out
+already satisfy the resizability prerequisites; those settings are preserved.
+App Intents/Spotlight indexing, drag reordering, document-app conversion and
+changes to generated C headers are intentionally not added: they are unrelated
+to this wrapper and can change privacy, authority or runtime boundaries.
 
 ## Build and preview
 
@@ -120,7 +149,32 @@ Go tests cover pinned embedded SSH, private-attachment/proxy boundaries, key
 preparation, cancellation and unsupported-capability rejection. macOS core
 regressions remain part of the change's acceptance.
 
-Observed locally with Xcode 27.1 / Swift 6.4 on an arm64 Mac:
+### App 0.2.0 adaptive checkpoint
+
+Observed with Xcode 27.1 / Swift 6.4 on an arm64 Mac:
+
+- All three Swift/C/Go tests and four Swift Testing tests passed, including six
+  parameterized task-section cases and controlled rapid reactivation.
+- All three native iPhone iOS 27.0 tests passed, covering setup, navigation,
+  rotation, retained detail/drafts, reactivation and dirty cancellation.
+- The actual iPhone Duo simulator on iOS 27.1 passed two navigation/editor tests
+  and a dark-mode/accessibility-large test measuring nonoverlapping, hittable
+  action targets of at least 44 by 44 points.
+- A separate iPad simulator passed detail/draft retention and reactivation
+  through rotation, with no settled-screen overlap reported.
+- Simulator and unsigned device builds passed at the unchanged iOS 17 floor;
+  strict formatting, record-identity checks and documentation links passed.
+
+The public simulator geometry command rejected arbitrary screen-size changes
+on the tested destinations ("No mode found"). Rotation/current Duo side-bar
+layouts were tested; physical folding, arbitrary window resizing and hardware
+hinge transitions remain separate acceptance, not inferred from these checks.
+Only the missing compatible iOS 27.1 simulator runtime was installed for Duo;
+no live Foundation identity/server/provider was used.
+
+### Original app 0.1.0 checkpoint
+
+Observed locally before the adaptive revision:
 
 - All Foundation static, unit (including mobile), integration, e2e and stress
   suites and the locked protocol check passed.

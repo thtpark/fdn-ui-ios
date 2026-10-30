@@ -1,0 +1,161 @@
+import Foundation
+import FoundationCore
+import Testing
+
+@testable import FoundationMobile
+
+@Suite("Adaptive mobile state", .serialized)
+@MainActor
+struct AdaptiveMobileTests {
+  @Test
+  func navigationKeepsIndependentPathsFiltersAndTaskSections() throws {
+    let session = MobileSession(preview: true)
+    let navigation = session.navigation
+    let tasks = ReadQuery(.tasks, assignee: PreviewIDs.mira)
+    navigation.tab = .tasks
+    navigation[path: .tasks] = [.task(PreviewIDs.task, list: tasks)]
+    navigation[section: PreviewIDs.task] = .worklogs
+    navigation.taskSearch = "onboarding"
+    navigation.taskStatus = "completed"
+    let screen = navigation.screen(model: session.model)
+    #expect(screen.section == .tasks)
+    #expect(
+      screen.queries == [
+        tasks, ReadQuery(.task, id: PreviewIDs.task), ReadQuery(.discussion, id: PreviewIDs.task),
+      ])
+    navigation.tab = .inbox
+    navigation[path: .inbox] = [.conversation("message_retained", list: ReadQuery(.inbox))]
+    navigation.tab = .tasks
+    #expect(navigation[path: .tasks] == [.task(PreviewIDs.task, list: tasks)])
+    #expect(navigation[path: .inbox].count == 1)
+    #expect(navigation[section: PreviewIDs.task] == .worklogs)
+    #expect(navigation.taskSearch == "onboarding")
+    #expect(navigation.taskStatus == "completed")
+    navigation.noteScope = "project"
+    navigation[noteTarget: "project"] = PreviewIDs.project
+    navigation.noteScope = "agent"
+    #expect(navigation.noteQuery == nil)
+    navigation[noteTarget: "agent"] = PreviewIDs.ember
+    #expect(navigation.noteQuery == ReadQuery(.note, id: PreviewIDs.ember, scope: "agent"))
+    navigation.noteScope = "project"
+    #expect(navigation.noteQuery == ReadQuery(.note, id: PreviewIDs.project, scope: "project"))
+  }
+
+  @Test(arguments: MobileTaskSection.allCases)
+  func visibleTaskSectionOwnsOnlyItsRelevantObservation(section: MobileTaskSection) {
+    let session = MobileSession(preview: true)
+    let navigation = session.navigation
+    let list = ReadQuery(.tasks)
+    navigation.tab = .tasks
+    navigation[path: .tasks] = [.task(PreviewIDs.task, list: list)]
+    navigation[section: PreviewIDs.task] = section
+    let queries = navigation.screen(model: session.model).queries
+    #expect(queries.prefix(2) == [list, ReadQuery(.task, id: PreviewIDs.task)])
+    #expect(queries.count == (section.query(taskID: PreviewIDs.task) == nil ? 2 : 3))
+    navigation.tab = .more
+    #expect(navigation.screen(model: session.model).queries.isEmpty)
+    #expect(navigation[path: .tasks].count == 1)
+  }
+
+  @Test
+  func recordIdentitiesRemainStableWhenRowsMoveOrContentChanges() throws {
+    let first = JSONValue.object(["id": .string("run_first"), "summary": .string("Old summary")])
+    let edited = JSONValue.object([
+      "id": .string("run_first"), "summary": .string("Revised summary"),
+    ])
+    let second = JSONValue.object(["id": .string("run_second")])
+    let original = try PhoneRecordItem.identify([first, second], kind: .runs)
+    let reordered = try PhoneRecordItem.identify([second, edited], kind: .runs)
+    #expect(original[0].id == reordered[1].id)
+    #expect(original[1].id == reordered[0].id)
+    let history = try PhoneRecordItem.identify(
+      [
+        .object(["sequence": .integer(8)]), .object(["sequence": .integer(9)]),
+      ], kind: .taskHistory)
+    #expect(history[0].id != history[1].id)
+    let guides = try PhoneRecordItem.identify(
+      [
+        .object(["path": .string("COMMANDS.md")]), .object(["path": .string("SCHEMA.md")]),
+      ], kind: .guides)
+    #expect(guides[0].id != guides[1].id)
+    #expect(throws: CLIFailure.self) { try PhoneRecordItem.identify([first, first], kind: .runs) }
+    #expect(throws: CLIFailure.self) { try PhoneRecordItem.identify([.object([:])], kind: .runs) }
+  }
+
+  @Test
+  func rapidReactivationWaitsForOwnedCleanupAndRetainsOpenContext() async throws {
+    let root = try fixtureDirectory()
+    let client = DelayedCloseCLI()
+    let session = MobileSession(preview: true, root: root, client: client)
+    await session.activate()
+    #expect(session.manualAvailable)
+    session.navigation.tab = .tasks
+    session.navigation[path: .tasks] = [.task(PreviewIDs.task, list: ReadQuery(.tasks))]
+    session.navigation[section: PreviewIDs.task] = .comments
+    let stopping = Task { await session.suspend() }
+    await client.waitForClose()
+    #expect(!session.manualAvailable)
+    let reactivating = Task { await session.activate() }
+    await client.releaseClose()
+    await stopping.value
+    await reactivating.value
+    #expect(session.foreground)
+    #expect(session.model.connected)
+    #expect(session.manualAvailable)
+    #expect(session.navigation[path: .tasks].count == 1)
+    #expect(session.navigation[section: PreviewIDs.task] == .comments)
+    #expect(session.model.proposals.isEmpty)
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
+  private func fixtureDirectory() throws -> URL {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "FoundationAdaptiveTests-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(
+      at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    return root
+  }
+}
+
+private actor DelayedCloseCLI: AgentCLI {
+  private let preview = PreviewCLI()
+  private var closing = false
+  private var shouldDelay = true
+  private var pendingClose: CheckedContinuation<Void, Never>?
+  private var closeWaiter: CheckedContinuation<Void, Never>?
+
+  func query(_ query: ReadQuery) async throws -> CLIResponse { try await preview.query(query) }
+  func mutate(_ mutation: Mutation, operationID: String) async throws -> CLIResponse {
+    try await preview.mutate(mutation, operationID: operationID)
+  }
+  func observations() async -> AsyncThrowingStream<ObservationEvent, any Error> {
+    await preview.observations()
+  }
+  func watch(since: String?) async -> AsyncThrowingStream<JSONValue, any Error> {
+    await preview.watch(since: since)
+  }
+  func setSubscriptions(_ queries: [ReadQuery]) async throws {
+    try await preview.setSubscriptions(queries)
+  }
+  func close() async {
+    if shouldDelay {
+      shouldDelay = false
+      closing = true
+      await withCheckedContinuation {
+        pendingClose = $0
+        closeWaiter?.resume()
+        closeWaiter = nil
+      }
+    }
+    await preview.close()
+  }
+  func waitForClose() async {
+    if closing { return }
+    await withCheckedContinuation { closeWaiter = $0 }
+  }
+  func releaseClose() {
+    pendingClose?.resume()
+    pendingClose = nil
+  }
+}

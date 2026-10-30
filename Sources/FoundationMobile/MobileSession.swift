@@ -7,6 +7,7 @@ public final class MobileSession {
   public private(set) var model: AppModel
   public let preview: Bool
   public let root: URL
+  let navigation = MobileNavigation()
   public private(set) var foreground = false
   public private(set) var busy = false
   public private(set) var runtimeStatus: JSONValue?
@@ -17,7 +18,9 @@ public final class MobileSession {
   @ObservationIgnored private var creatingRuntime: Task<NativeRuntime, any Error>?
   @ObservationIgnored private var phaseGeneration = UUID()
   @ObservationIgnored private var desiredConnection = false
-  @ObservationIgnored private var suspending = false
+  @ObservationIgnored private var desiredForeground = false
+  @ObservationIgnored private var suspensionTask: Task<Void, Never>?
+  @ObservationIgnored private var connectionTask: Task<Void, Never>?
   private let store: PrivateStore
   private let settings: ConnectionSettings
 
@@ -38,6 +41,20 @@ public final class MobileSession {
   }
 
   public var manualAvailable: Bool { foreground && model.manualAvailable }
+
+  func show(_ screen: MobileScreen) async {
+    guard foreground, model.connected else { return }
+    model.section = screen.section
+    model.activeQueries = screen.queries
+    if screen.section == .overview {
+      await model.refreshOverview()
+    } else {
+      for query in screen.queries {
+        guard !Task.isCancelled, foreground, model.connected else { return }
+        await model.load(query)
+      }
+    }
+  }
 
   private func native() async throws -> NativeRuntime {
     if let runtime { return runtime }
@@ -63,6 +80,10 @@ public final class MobileSession {
   }
 
   public func activate() async {
+    desiredForeground = true
+    await suspensionTask?.value
+    await connectionTask?.value
+    guard desiredForeground else { return }
     if !foreground {
       foreground = true
       phaseGeneration = UUID()
@@ -71,11 +92,20 @@ public final class MobileSession {
   }
 
   public func connect() async {
-    guard foreground, !busy, !suspending, !model.connected else { return }
+    guard foreground, !busy, suspensionTask == nil, !model.connected else { return }
     let token = phaseGeneration
     busy = true
     setupError = nil
-    defer { busy = false }
+    let task = Task { await connectForeground(token) }
+    connectionTask = task
+    await task.value
+  }
+
+  private func connectForeground(_ token: UUID) async {
+    defer {
+      busy = false
+      connectionTask = nil
+    }
     do {
       if preview {
         model.setVisible(true)
@@ -110,11 +140,26 @@ public final class MobileSession {
   }
 
   public func suspend() async {
-    guard !suspending else { return }
-    suspending = true
+    desiredForeground = false
     foreground = false
     phaseGeneration = UUID()
-    defer { suspending = false }
+    await stopForeground()
+  }
+
+  private func stopForeground() async {
+    if let suspensionTask {
+      await suspensionTask.value
+      return
+    }
+    let task = Task {
+      await finishSuspension()
+      suspensionTask = nil
+    }
+    suspensionTask = task
+    await task.value
+  }
+
+  private func finishSuspension() async {
     let saved = await model.shutdown()
     model.setVisible(false)
     await model.waitForDisconnect()
@@ -134,8 +179,11 @@ public final class MobileSession {
 
   public func disconnect() async {
     desiredConnection = false
-    await suspend()
-    foreground = true
+    foreground = false
+    let token = UUID()
+    phaseGeneration = token
+    await stopForeground()
+    if phaseGeneration == token { foreground = desiredForeground }
   }
 
   public func prepareIdentity() async {

@@ -12,6 +12,31 @@
     }
   }
 
+  struct PhoneActionRow<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder var content: Content
+    var body: some View {
+      ViewThatFits(in: .horizontal) {
+        if !typeSize.isAccessibilitySize { HStack { content } }
+        VStack(alignment: .leading) { content }
+      }
+    }
+  }
+
+  struct PhoneIdentifiedRecords<Content: View>: View {
+    let values: [JSONValue]
+    let kind: ReadQuery.Kind
+    @ViewBuilder let content: (JSONValue) -> Content
+    var body: some View {
+      switch Result(catching: { try PhoneRecordItem.identify(values, kind: kind) }) {
+      case .success(let records):
+        ForEach(records) { content($0.value) }
+      case .failure(let error):
+        PhoneError(text: error.localizedDescription)
+      }
+    }
+  }
+
   struct PhoneResource<Content: View>: View {
     let state: ResourceState
     @ViewBuilder let content: (JSONValue) -> Content

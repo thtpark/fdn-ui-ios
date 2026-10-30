@@ -4,16 +4,13 @@
 
   struct PhoneInbox: View {
     let session: MobileSession
-    @State private var retainedID = ""
-    @State private var openedID: String?
     private var model: AppModel { session.model }
     private var query: ReadQuery {
-      model.inboxFolder == "pending"
-        ? ReadQuery(.inbox, urgent: model.inboxUrgent)
-        : ReadQuery(.messageHistory, folder: model.inboxFolder)
+      session.navigation.inboxQuery(model: model)
     }
     var body: some View {
       @Bindable var model = session.model
+      @Bindable var navigation = session.navigation
       List {
         Section {
           Picker("Mailbox", selection: $model.inboxFolder) {
@@ -27,11 +24,18 @@
           )
           .font(.footnote).foregroundStyle(.secondary)
           HStack {
-            TextField("Open retained message by ID", text: $retainedID).textInputAutocapitalization(
-              .never
-            ).autocorrectionDisabled()
-            Button("Open") { openedID = retainedID.trimmingCharacters(in: .whitespacesAndNewlines) }
-              .disabled(retainedID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            TextField("Open retained message by ID", text: $navigation.retainedMessageID)
+              .textInputAutocapitalization(
+                .never
+              ).autocorrectionDisabled()
+            Button("Open") {
+              navigation.paths[navigation.tab, default: []].append(
+                .conversation(
+                  navigation.retainedMessageID.trimmingCharacters(in: .whitespacesAndNewlines),
+                  list: query))
+            }
+            .disabled(
+              navigation.retainedMessageID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
         }
         Section(
@@ -39,9 +43,7 @@
         ) {
           PhoneResource(state: model.resource(query)) { _ in
             ForEach(model.conversations(query)) { conversation in
-              NavigationLink {
-                PhoneConversation(session: session, id: conversation.id, listQuery: query)
-              } label: {
+              NavigationLink(value: MobileDestination.conversation(conversation.id, list: query)) {
                 VStack(alignment: .leading, spacing: 10) {
                   HStack {
                     Text(
@@ -72,25 +74,22 @@
         }
       }.navigationTitle("Inbox")
         .toolbar {
-          PhoneAction(
-            title: "New", symbol: "square.and.pencil", session: session, request: .init(.message))
-        }
-        .navigationDestination(
-          isPresented: Binding(
-            get: { openedID != nil }, set: { if !$0 { openedID = nil } })
-        ) {
-          if let openedID { PhoneConversation(session: session, id: openedID, listQuery: query) }
-        }
-        .task(id: query) {
-          model.section = .inbox
-          model.activeQueries = [query]
-          await model.load(query)
+          if #available(iOS 27, *) {
+            ToolbarItem(placement: .topBarPinnedTrailing) { compose }
+          } else {
+            ToolbarItem(placement: .primaryAction) { compose }
+          }
         }
         .task(id: model.resource(query).capturedAt) { await model.loadConversationOrigins(query) }
     }
+
+    private var compose: some View {
+      PhoneAction(
+        title: "New", symbol: "square.and.pencil", session: session, request: .init(.message))
+    }
   }
 
-  private struct PhoneConversation: View {
+  struct PhoneConversation: View {
     let session: MobileSession
     let id: String
     let listQuery: ReadQuery
@@ -108,7 +107,7 @@
     }
     var body: some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
+        LazyVStack(alignment: .leading, spacing: 20) {
           PhoneResource(state: model.resource(originalQuery)) { original in
             PhoneCard {
               Text("Original message").font(.title2.bold())
@@ -133,13 +132,6 @@
             model.resource(originalQuery).value ?? selected, actorID: model.actor?.id))
       )
       .navigationBarTitleDisplayMode(.inline)
-      .task(id: id) { await model.load(selectedQuery) }
-      .task(id: rootID) {
-        model.section = .inbox
-        model.activeQueries = [listQuery, selectedQuery, originalQuery, threadQuery]
-        await model.load(originalQuery)
-        await model.load(threadQuery)
-      }
     }
   }
 

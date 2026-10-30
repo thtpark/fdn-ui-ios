@@ -65,13 +65,13 @@
         }.disabled(!loaded || saving)
           .navigationTitle(request.kind.title).navigationBarTitleDisplayMode(.inline)
           .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-              Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).disabled(saving)
-            }
-            ToolbarItem(placement: .confirmationAction) {
-              Button(saving ? "Sending..." : "Publish") { Task { await publish() } }
-                .disabled(!loaded || saving || !canPublish).accessibilityIdentifier(
-                  "editor-publish")
+            if #available(iOS 27, *) {
+              ToolbarItem(placement: .cancellationAction) { cancelButton }
+                .visibilityPriority(.high)
+              ToolbarItem(placement: .topBarPinnedTrailing) { publishButton }
+            } else {
+              ToolbarItem(placement: .cancellationAction) { cancelButton }
+              ToolbarItem(placement: .confirmationAction) { publishButton }
             }
           }
       }
@@ -102,6 +102,15 @@
         model.setDraftFlusher(nil)
         model.setEditorCancellation(nil)
       }
+    }
+
+    private var cancelButton: some View {
+      Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).disabled(saving)
+    }
+
+    private var publishButton: some View {
+      Button(saving ? "Sending..." : "Publish") { Task { await publish() } }
+        .disabled(!loaded || saving || !canPublish).accessibilityIdentifier("editor-publish")
     }
 
     private var needsReason: Bool {

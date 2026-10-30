@@ -3,29 +3,10 @@
   import SwiftUI
   import UIKit
 
-  private enum PhoneTab: String, CaseIterable, Identifiable {
-    case home = "Home"
-    case tasks = "Tasks"
-    case inbox = "Inbox"
-    case notes = "Notes"
-    case more = "More"
-    var id: String { rawValue }
-    var symbol: String {
-      switch self {
-      case .home: "square.grid.2x2"
-      case .tasks: "checklist"
-      case .inbox: "tray"
-      case .notes: "note.text"
-      case .more: "ellipsis.circle"
-      }
-    }
-  }
-
   public struct FoundationMobileView: View {
     @Bindable private var session: MobileSession
     @Environment(\.scenePhase) private var phase
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var tab = PhoneTab.home
+    @Environment(\.horizontalSizeClass) private var legacySizeClass
 
     public init(session: MobileSession) { self.session = session }
 
@@ -37,38 +18,16 @@
             .font(.caption.weight(.semibold)).padding(10).frame(maxWidth: .infinity)
             .background(.yellow.opacity(0.15)).accessibilityIdentifier("preview-banner")
         }
-        if sizeClass == .regular {
-          NavigationSplitView {
-            List(PhoneTab.allCases) { item in
-              Button {
-                tab = item
-              } label: {
-                Label(item.rawValue, systemImage: item.symbol)
-              }
-            }.navigationTitle("Foundation")
-          } detail: {
-            NavigationStack { destination(tab) }
-          }
-        } else {
-          TabView(selection: $tab) {
-            ForEach(PhoneTab.allCases) { item in
-              NavigationStack { destination(item) }
-                .tabItem { Label(item.rawValue, systemImage: item.symbol) }.tag(item)
-            }
-          }
-        }
+        tabs
       }
       .tint(Color(red: 0.18, green: 0.43, blue: 0.40))
       .sheet(item: $model.editor) { PhoneEditor(session: session, request: $0) }
-      .alert(
-        "Foundation",
-        isPresented: Binding(
-          get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
-      ) {
-        Button("OK") { model.notice = nil }
-      } message: {
-        Text(model.notice ?? "")
-      }
+      .modifier(PhoneNotice(notice: $model.notice))
+      .task(
+        id: ScreenActivity(
+          screen: session.navigation.screen(model: model), connected: model.connected,
+          foreground: session.foreground)
+      ) { await session.show(session.navigation.screen(model: model)) }
       .task { if phase == .active { await session.activate() } }
       .onChange(of: phase) { _, value in
         Task {
@@ -83,13 +42,96 @@
       }
     }
 
-    @ViewBuilder private func destination(_ tab: PhoneTab) -> some View {
+    @ViewBuilder private var tabs: some View {
+      @Bindable var navigation = session.navigation
+      if #available(iOS 18, *) {
+        TabView(selection: $navigation.tab) {
+          ForEach(MobileTab.allCases) { tab in
+            Tab(tab.rawValue, systemImage: tab.symbol, value: tab) { stack(tab) }
+          }
+        }.tabViewStyle(.sidebarAdaptable)
+      } else {
+        if legacySizeClass == .regular {
+          NavigationSplitView {
+            List(MobileTab.allCases) { tab in
+              Button {
+                navigation.tab = tab
+              } label: {
+                Label(tab.rawValue, systemImage: tab.symbol)
+              }
+            }.navigationTitle("Foundation")
+          } detail: {
+            stack(navigation.tab)
+          }
+        } else {
+          TabView(selection: $navigation.tab) {
+            ForEach(MobileTab.allCases) { tab in
+              stack(tab).tabItem { Label(tab.rawValue, systemImage: tab.symbol) }.tag(tab)
+            }
+          }
+        }
+      }
+    }
+
+    private func stack(_ tab: MobileTab) -> some View {
+      @Bindable var navigation = session.navigation
+      return NavigationStack(path: $navigation[path: tab]) {
+        destination(tab)
+          .navigationDestination(for: MobileDestination.self) { destination in
+            switch destination {
+            case .task(let id, let list): PhoneTaskDetail(session: session, id: id, listQuery: list)
+            case .conversation(let id, let list):
+              PhoneConversation(session: session, id: id, listQuery: list)
+            case .records(let query, let title):
+              PhoneRecords(session: session, query: query, title: title)
+            case .agent(let id): PhoneAgent(session: session, id: id)
+            case .project(let id): PhoneProject(session: session, id: id)
+            case .connection: PhoneConnection(session: session)
+            case .proposals: PhoneProposals(session: session)
+            case .help: PhoneHelp(session: session)
+            case .guide(let path): PhoneGuide(session: session, path: path)
+            case .capabilities: PhoneCapabilities(session: session)
+            }
+          }
+      }
+    }
+
+    @ViewBuilder private func destination(_ tab: MobileTab) -> some View {
       switch tab {
       case .home: PhoneHome(session: session)
       case .tasks: PhoneTasks(session: session)
       case .inbox: PhoneInbox(session: session)
       case .notes: PhoneNotes(session: session)
       case .more: PhoneMore(session: session)
+      }
+    }
+  }
+
+  private struct ScreenActivity: Equatable {
+    let screen: MobileScreen
+    let connected: Bool
+    let foreground: Bool
+  }
+
+  private struct PhoneNotice: ViewModifier {
+    @Binding var notice: String?
+    func body(content: Content) -> some View {
+      if #available(iOS 27, *) {
+        content.alert("Foundation", item: $notice) { _ in
+          Button("OK") { notice = nil }
+        } message: {
+          Text($0)
+        }
+      } else {
+        content.alert(
+          "Foundation",
+          isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } }),
+          presenting: notice
+        ) { _ in
+          Button("OK") { notice = nil }
+        } message: {
+          Text($0)
+        }
       }
     }
   }
@@ -122,7 +164,7 @@
               Text("Mode is shared across this Founder's devices.").font(.footnote).foregroundStyle(
                 .secondary)
             }
-            NavigationLink("Connection and this device") { PhoneConnection(session: session) }
+            NavigationLink("Connection and this device", value: MobileDestination.connection)
             if !model.connected {
               Button(session.busy ? "Connecting..." : "Connect") {
                 Task { await session.connect() }
@@ -166,11 +208,10 @@
                 id: \.id
               ) { task in
                 if let id = task.id {
-                  NavigationLink {
-                    PhoneTaskDetail(
-                      session: session, id: id,
-                      listQuery: ReadQuery(.tasks, assignee: model.actor?.id ?? ""))
-                  } label: {
+                  NavigationLink(
+                    value: MobileDestination.task(
+                      id, list: ReadQuery(.tasks, assignee: model.actor?.id ?? ""))
+                  ) {
                     VStack(alignment: .leading, spacing: 6) {
                       Text(task["title"]?.string ?? "Task").font(.headline)
                       Text(task["status"]?.string ?? "Unknown state").foregroundStyle(.secondary)
@@ -183,17 +224,13 @@
               PhoneCard {
                 Text("Unresolved actions").font(.headline)
                 Text("Retained proposals must be reconciled exactly, not sent as replacements.")
-                NavigationLink("Review original actions") { PhoneProposals(session: session) }
+                NavigationLink("Review original actions", value: MobileDestination.proposals)
               }
             }
           }
         }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
       }.background(Color(.systemGroupedBackground)).navigationTitle("Foundation")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-          model.section = .overview
-          if model.connected { await model.refreshOverview() }
-        }
     }
   }
 #endif

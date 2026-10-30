@@ -4,18 +4,20 @@
 
   struct PhoneTasks: View {
     let session: MobileSession
-    @State private var mine = true
-    @State private var search = ""
-    @State private var status = ""
     private var model: AppModel { session.model }
     private var query: ReadQuery {
-      ReadQuery(.tasks, assignee: mine ? model.actor?.id ?? "" : "", status: status)
+      session.navigation.taskQuery(actorID: model.actor?.id)
     }
     var body: some View {
+      @Bindable var navigation = session.navigation
+      let tasks = model.resource(query).items.filter {
+        navigation.taskSearch.isEmpty
+          || ($0["title"]?.string ?? "").localizedCaseInsensitiveContains(navigation.taskSearch)
+      }
       List {
         Section {
-          Toggle("Assigned to me", isOn: $mine)
-          Picker("Status", selection: $status) {
+          Toggle("Assigned to me", isOn: $navigation.taskMine)
+          Picker("Status", selection: $navigation.taskStatus) {
             Text("All").tag("")
             ForEach(
               [
@@ -31,16 +33,9 @@
         }
         Section("\(model.resource(query).items.count) tasks loaded") {
           PhoneResource(state: model.resource(query)) { _ in
-            ForEach(
-              model.resource(query).items.filter {
-                search.isEmpty
-                  || ($0["title"]?.string ?? "").localizedCaseInsensitiveContains(search)
-              }, id: \.id
-            ) { task in
+            ForEach(tasks, id: \.id) { task in
               if let id = task.id {
-                NavigationLink {
-                  PhoneTaskDetail(session: session, id: id, listQuery: query)
-                } label: {
+                NavigationLink(value: MobileDestination.task(id, list: query)) {
                   VStack(alignment: .leading, spacing: 9) {
                     Text(task["title"]?.string ?? "Task").font(.headline)
                     Text(model.name(for: task["project_id"]?.string)).font(.subheadline)
@@ -57,42 +52,25 @@
             PhonePager(model: model, query: query)
           }
         }
-      }.navigationTitle("Tasks").searchable(text: $search, prompt: "Filter loaded tasks")
-        .task(id: query) {
-          model.section = .tasks
-          model.activeQueries = [query]
-          await model.load(query)
-        }
+      }.navigationTitle("Tasks").searchable(
+        text: $navigation.taskSearch, prompt: "Filter loaded tasks")
     }
-  }
-
-  private enum PhoneTaskSection: String, CaseIterable {
-    case overview = "Overview"
-    case comments = "Comments"
-    case worklogs = "Worklogs"
-    case runs = "Runs & result"
-    case history = "History"
-    case technical = "Technical"
   }
 
   struct PhoneTaskDetail: View {
     let session: MobileSession
     let id: String
     let listQuery: ReadQuery
-    @State private var section = PhoneTaskSection.overview
+    private var section: MobileTaskSection { session.navigation.taskSections[id] ?? .overview }
     private var model: AppModel { session.model }
     private var query: ReadQuery { ReadQuery(.task, id: id) }
     private var extra: ReadQuery? {
-      switch section {
-      case .comments, .worklogs: ReadQuery(.discussion, id: id)
-      case .runs: ReadQuery(.runs, id: id)
-      case .history: ReadQuery(.taskHistory, id: id)
-      default: nil
-      }
+      section.query(taskID: id)
     }
     var body: some View {
+      @Bindable var navigation = session.navigation
       ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
+        LazyVStack(alignment: .leading, spacing: 20) {
           PhoneResource(state: model.resource(query)) { task in
             Text(task["title"]?.string ?? "Task").font(.largeTitle.bold()).textSelection(.enabled)
             Text(
@@ -107,8 +85,8 @@
               "Spec \(task["spec_generation"]?.display ?? "?") / Result \(task["result_generation"]?.display ?? "?") / Revision \(task["revision"]?.display ?? "?")"
             )
             .font(.caption).foregroundStyle(.secondary)
-            Picker("Task section", selection: $section) {
-              ForEach(PhoneTaskSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker("Task section", selection: $navigation[section: id]) {
+              ForEach(MobileTaskSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.menu).accessibilityIdentifier("task-section")
             switch section {
             case .overview:
@@ -141,7 +119,9 @@
             case .runs, .history:
               if let extra {
                 PhoneResource(state: model.resource(extra)) { value in
-                  ForEach(Array((value.array ?? []).enumerated()), id: \.offset) { _, record in
+                  PhoneIdentifiedRecords(
+                    values: value.array ?? [], kind: section == .history ? .taskHistory : .runs
+                  ) { record in
                     PhoneCard {
                       Text(record[section == .history ? "action" : "kind"]?.string ?? "Record")
                         .font(.headline)
@@ -181,24 +161,32 @@
         }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
       }.background(Color(.systemGroupedBackground))
         .navigationTitle("Task").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-          if let task = model.resource(query).value {
-            HStack {
-              PhoneAction(
-                title: "Comment", symbol: "bubble.left", session: session,
-                request: .init(.comment, target: id, basis: task))
-              PhoneAction(
-                title: "Edit details", symbol: "pencil", session: session,
-                request: .init(.taskEdit, target: id, basis: task))
-            }.frame(maxWidth: .infinity).padding(10).background(.bar)
-          }
-        }
-        .task(id: extra) {
-          model.section = .tasks
-          model.activeQueries = [listQuery, query] + (extra.map { [$0] } ?? [])
-          await model.load(query)
-          if let extra { await model.load(extra) }
-        }
+        .modifier(TaskActionBar(session: session, taskID: id))
+    }
+  }
+
+  private struct TaskActionBar: ViewModifier {
+    let session: MobileSession
+    let taskID: String
+    func body(content: Content) -> some View {
+      if #available(iOS 26, *) {
+        content.safeAreaBar(edge: .bottom) { actions }
+      } else {
+        content.safeAreaInset(edge: .bottom) { actions.background(.bar) }
+      }
+    }
+
+    @ViewBuilder private var actions: some View {
+      if let task = session.model.resource(ReadQuery(.task, id: taskID)).value {
+        PhoneActionRow {
+          PhoneAction(
+            title: "Comment", symbol: "bubble.left", session: session,
+            request: .init(.comment, target: taskID, basis: task))
+          PhoneAction(
+            title: "Edit details", symbol: "pencil", session: session,
+            request: .init(.taskEdit, target: taskID, basis: task))
+        }.frame(maxWidth: .infinity).padding(10)
+      }
     }
   }
 
@@ -211,7 +199,7 @@
     private var query: ReadQuery { ReadQuery(.discussion, id: taskID) }
     var body: some View {
       let discussion = model.discussion(taskID)
-      VStack(alignment: .leading, spacing: 18) {
+      LazyVStack(alignment: .leading, spacing: 18) {
         PhoneAction(
           title: worklogs ? "Add worklog" : "Start a thread",
           symbol: worklogs ? "text.alignleft" : "plus.bubble",

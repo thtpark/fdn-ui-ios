@@ -8,7 +8,7 @@ final class FoundationUITests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.staticTexts["Needs your attention"].waitForExistence(timeout: 15))
     XCTAssertTrue(app.staticTexts["preview-banner"].exists)
-    app.tabBars.buttons["Tasks"].tap()
+    selectTab("Tasks", in: app)
     let task = app.staticTexts["Polish the onboarding flow"]
     XCTAssertTrue(task.waitForExistence(timeout: 10))
     task.tap()
@@ -28,7 +28,7 @@ final class FoundationUITests: XCTestCase {
     comments.name = "Original-root comment threads"
     comments.lifetime = .keepAlways
     add(comments)
-    app.tabBars.buttons["Inbox"].tap()
+    selectTab("Inbox", in: app)
     let conversation = app.staticTexts.matching(
       NSPredicate(format: "label BEGINSWITH %@", "Onboarding handoff")
     ).firstMatch
@@ -56,8 +56,7 @@ final class FoundationUITests: XCTestCase {
   func testActualEmbeddedPhonePreparationWithoutEnrollmentOrNetwork() throws {
     let app = XCUIApplication()
     app.launch()
-    XCTAssertTrue(app.tabBars.buttons["More"].waitForExistence(timeout: 10))
-    app.tabBars.buttons["More"].tap()
+    selectTab("More", in: app)
     app.staticTexts["Connection and identity"].tap()
     let prepare = app.buttons["Prepare signed public request"]
     XCTAssertTrue(prepare.waitForExistence(timeout: 10))
@@ -76,5 +75,108 @@ final class FoundationUITests: XCTestCase {
     attachment.lifetime = .keepAlways
     add(attachment)
     app.terminate()
+  }
+
+  @MainActor
+  func testAdaptiveDetailAndEditorSurviveSizeChangesAndReactivation() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer {
+      XCUIDevice.shared.orientation = .portrait
+      app.terminate()
+    }
+    XCTAssertTrue(app.staticTexts["Needs your attention"].waitForExistence(timeout: 15))
+    selectTab("Tasks", in: app)
+    app.staticTexts["Polish the onboarding flow"].tap()
+    let section = app.buttons["task-section"]
+    XCTAssertTrue(section.waitForExistence(timeout: 10))
+    section.tap()
+    app.buttons["Worklogs"].tap()
+    XCTAssertTrue(app.buttons["Add worklog"].waitForExistence(timeout: 10))
+    XCUIDevice.shared.orientation = .landscapeLeft
+    XCTAssertTrue(section.waitForExistence(timeout: 10))
+    XCTAssertTrue(section.label.contains("Worklogs"))
+    let expanded = XCTAttachment(screenshot: app.screenshot())
+    expanded.name = "Adaptive task detail after size change"
+    expanded.lifetime = .keepAlways
+    add(expanded)
+    app.buttons["Add worklog"].tap()
+    let body = app.textViews["editor-body"]
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    body.tap()
+    body.typeText("Retain this fictional draft across resizing.")
+    XCUIDevice.shared.orientation = .portrait
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    XCTAssertTrue((body.value as? String)?.contains("Retain this fictional draft") == true)
+    XCTAssertTrue(app.buttons["Cancel"].firstMatch.isHittable)
+    XCTAssertTrue(app.buttons["editor-publish"].isHittable)
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(body.waitForExistence(timeout: 15))
+    XCTAssertTrue((body.value as? String)?.contains("Retain this fictional draft") == true)
+    app.buttons["Cancel"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Discard changes"].waitForExistence(timeout: 5))
+    app.buttons["Discard changes"].tap()
+    XCTAssertTrue(section.waitForExistence(timeout: 10))
+    XCTAssertTrue(section.label.contains("Worklogs"))
+    selectTab("Inbox", in: app)
+    selectTab("Tasks", in: app)
+    XCTAssertTrue(section.waitForExistence(timeout: 10))
+    XCTAssertTrue(section.label.contains("Worklogs"))
+  }
+
+  @MainActor
+  func testTaskActionsRemainReachableWithAccessibilityTextAndSideBars() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Needs your attention"].waitForExistence(timeout: 15))
+    selectTab("Tasks", in: app)
+    app.staticTexts["Polish the onboarding flow"].tap()
+    let comment = app.buttons["Comment"].firstMatch
+    let edit = app.buttons["Edit details"].firstMatch
+    XCTAssertTrue(comment.waitForExistence(timeout: 10))
+    XCTAssertTrue(edit.waitForExistence(timeout: 10))
+    XCTAssertTrue(comment.isHittable)
+    XCTAssertTrue(edit.isHittable)
+    let window = app.windows.firstMatch.frame
+    for action in [comment, edit] {
+      XCTAssertGreaterThanOrEqual(action.frame.minX, window.minX)
+      XCTAssertLessThanOrEqual(action.frame.maxX, window.maxX)
+      XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+      XCTAssertGreaterThanOrEqual(action.frame.width, 44)
+    }
+    XCTAssertFalse(comment.frame.intersects(edit.frame))
+    edit.tap()
+    XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Cancel"].firstMatch.isHittable)
+    XCTAssertTrue(app.buttons["editor-publish"].isHittable)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "Accessible editor actions on the current viewport"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+    app.buttons["Cancel"].firstMatch.tap()
+  }
+
+  @MainActor
+  private func selectTab(_ title: String, in app: XCUIApplication) {
+    let tab = app.tabBars.buttons[title].firstMatch
+    if tab.waitForExistence(timeout: 3), tab.isHittable {
+      tab.tap()
+      return
+    }
+    let button = app.buttons[title].firstMatch
+    if !button.exists || !button.isHittable {
+      let sidebar = app.buttons.matching(
+        NSPredicate(
+          format: "label CONTAINS[c] 'sidebar' OR label CONTAINS[c] 'tab bar'")
+      ).firstMatch
+      if sidebar.exists, sidebar.isHittable { sidebar.tap() }
+    }
+    XCTAssertTrue(
+      button.waitForExistence(timeout: 5), "\(title) must remain reachable in adaptive navigation.")
+    button.tap()
   }
 }

@@ -12,6 +12,16 @@ Swift/C/Go offline/key tests are exercised. No physical phone enrollment,
 provider or deployed service was used. UI source also serves as the I0
 development harness; it does not waive the physical-device acceptance gates.
 
+### iOS 27 adaptive revision (app 0.2.0)
+
+The provided Xcode skills inform system-adaptive navigation, per-tab retained
+paths and filters, selected-screen observation, safe-area action bars, stable
+row identities, constrained toolbar actions and item-bound presentations.
+Rapid scene reactivation joins ongoing cleanup instead of losing the active
+request. iOS 17 remains supported through availability-gated fallbacks.
+No new Go/server contract, authority, background entitlement or private-data
+indexing is implied. Simulator checks are not physical folding/enrollment proof.
+
 ## 1. Confirmed product direction
 
 - Implement after the [macOS app](../fdn-ui-macos/PLAN.md).

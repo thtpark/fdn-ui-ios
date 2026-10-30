@@ -22,10 +22,7 @@
     @Bindable var session: MobileSession
     @State private var exporting = false
     @State private var importing = false
-    @State private var pendingProfile: Data?
-    @State private var confirmation = false
-    @State private var profileHost = ""
-    @State private var profileDevice = ""
+    @State private var pendingProfile: ProfileReview?
     @State private var fileError: String?
 
     var body: some View {
@@ -107,21 +104,7 @@
             }
           }
         }
-        .confirmationDialog(
-          "Pin this approved public profile?", isPresented: $confirmation, titleVisibility: .visible
-        ) {
-          Button("Pin profile and activate") {
-            if let pendingProfile {
-              Task { await session.importProfile(pendingProfile) }
-            }
-            pendingProfile = nil
-          }
-          Button("Cancel", role: .cancel) { pendingProfile = nil }
-        } message: {
-          Text(
-            "Host: \(profileHost)\nDevice: \(profileDevice)\nProceed only after verifying the approved Founder handoff."
-          )
-        }
+        .modifier(ProfileConfirmation(session: session, review: $pendingProfile))
     }
 
     private func reviewProfile(_ url: URL) async throws {
@@ -156,10 +139,53 @@
         let device = value["identity"]?["device_id"]?.string,
         device.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil
       else { throw CLIFailure.invalid("Choose an approved public Founder-device profile.") }
-      profileHost = host
-      profileDevice = device
-      pendingProfile = data
-      confirmation = true
+      pendingProfile = ProfileReview(data: data, host: host, device: device)
+    }
+  }
+
+  private struct ProfileReview {
+    let data: Data
+    let host: String
+    let device: String
+  }
+
+  private struct ProfileConfirmation: ViewModifier {
+    let session: MobileSession
+    @Binding var review: ProfileReview?
+    func body(content: Content) -> some View {
+      if #available(iOS 27, *) {
+        content.confirmationDialog(
+          "Pin this approved public profile?", item: $review, titleVisibility: .visible
+        ) {
+          actions($0)
+        } message: {
+          message($0)
+        }
+      } else {
+        content.confirmationDialog(
+          "Pin this approved public profile?",
+          isPresented: Binding(get: { review != nil }, set: { if !$0 { review = nil } }),
+          titleVisibility: .visible, presenting: review
+        ) {
+          actions($0)
+        } message: {
+          message($0)
+        }
+      }
+    }
+
+    @ViewBuilder private func actions(_ profile: ProfileReview) -> some View {
+      Button("Pin profile and activate") {
+        Task { await session.importProfile(profile.data) }
+        review = nil
+      }
+      Button("Cancel", role: .cancel) { review = nil }
+    }
+
+    private func message(_ profile: ProfileReview) -> some View {
+      Text(
+        "Host: \(profile.host)\nDevice: \(profile.device)\nProceed only after verifying the approved Founder handoff."
+      )
     }
   }
 #endif
