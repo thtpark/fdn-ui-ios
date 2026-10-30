@@ -130,9 +130,9 @@
           }.disabled(request.kind == .reply)
           TextEditor(text: $draft.body).frame(minHeight: 220).accessibilityIdentifier("editor-body")
           Toggle("Urgent", isOn: $draft.urgent)
-          Toggle("Request an AI response", isOn: $draft.responseRequested)
+          Toggle("Request a response", isOn: $draft.responseRequested)
           Text(
-            "An explicit AI response request may cause work under the recipient's own gates. It is not approval."
+            "A response is requested by default. In AI mode, the recipient's AI replies under its authentication, work-slot and safety gates. In manual mode, a human replies. Turn this off when no response is needed. It is not approval."
           ).font(.footnote)
         }
       case .taskCreate, .taskEdit:

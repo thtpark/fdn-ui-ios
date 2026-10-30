@@ -120,7 +120,9 @@ The static detail artboard shows entry points; it is not an editable native UI.
   and response lifecycle as separate fields.
 - Explicit Mark read and Mark handled/Defer actions in manual when allowed.
 - Compose/reply sheet with recipient, message body, optional urgent and
-  **Request an AI response** off by default.
+  **Request a response** on by default for new messages and human replies.
+  AI-mode recipients generate AI replies under their own gates; manual-mode
+  recipients await a human. Allow explicit opt-out and preserve restored drafts.
 - Reply retains the existing parties/reference. Sent uses real server history,
   not an artificial app-local archive.
 - Retained messages can open by ID. Diagnose is read-only and party-private.
@@ -198,7 +200,7 @@ mutation caveat remains; the UI does not invent an atomic mode-bound command.
 - Real safe areas, sheet detents where appropriate, keyboard avoidance and
   landscape/iPad reflow. Large text may turn grids into stacked cards.
 - No color-only state, swipe-only critical action, automatic shared publishing,
-  surprise AI response request, or destructive gesture without confirmation.
+  hidden response-request behavior, or destructive gesture without confirmation.
 - Privacy overlay for app switcher, body-free notification previews, deliberate
   redacted export, no default telemetry or secret clipboard transfer.
 

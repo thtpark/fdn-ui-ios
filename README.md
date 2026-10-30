@@ -6,8 +6,8 @@ simulators. This is not a production or physical-device qualification claim.
 
 ## Architecture and compatibility
 
-The package links Foundation **0.3.13 development source**, based on commit
-`634b2a6a86e12ac99c018476af11cc7f4ac5ae12` plus the current mobile changes.
+The package links Foundation **0.3.14 development source**. Its generated
+runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2, server SQL8 and local SQL1 remain
 unchanged. No installed Foundation services are updated by this app.
 
@@ -26,6 +26,14 @@ unchanged. No installed Foundation services are updated by this app.
   database is introduced.
 - One bounded, blocking in-process observer delivers active-interest snapshots.
   There is no UI polling loop or subprocess per command.
+- Fresh messages and human replies request a response by default, with explicit
+  opt-out and unchanged restored drafts/proposals. AI-mode recipients use their
+  AI under existing gates; manual-mode recipients await a human. The phone does
+  not run the recipient's provider or create another controller.
+- Foundation 0.3.14 source adds contextual later-thread/comment replies,
+  source-bound Adhoc action records and a non-interrupting Founder warning after
+  100 AI round trips. These run on the recipient's desktop controller/server,
+  not on the phone; older installations need a separately authorized upgrade.
 
 No Mac relay, copied desktop keys/provider authentication, process-global HOME
 changes, second controller/work slot, provider inference, native control receiver
