@@ -116,7 +116,8 @@ final class MobileNavigation {
         return MobileScreen(section: .inbox, queries: queries.filter { seen.insert($0).inserted })
       case .records(let query, _): return MobileScreen(section: .diagnostics, queries: [query])
       case .agent(let id):
-        return MobileScreen(section: .agents, queries: [ReadQuery(.agent, id: id)])
+        return MobileScreen(
+          section: .agents, queries: [ReadQuery(.agent, id: id), ReadQuery(.environment, id: id)])
       case .project(let id):
         return MobileScreen(section: .projects, queries: [ReadQuery(.project, id: id)])
       case .connection: return MobileScreen(section: .connection, queries: [])

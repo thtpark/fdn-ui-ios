@@ -8,6 +8,18 @@ import Testing
 @MainActor
 struct AdaptiveMobileTests {
   @Test
+  func agentDetailsObserveComputerReportsWithoutChangingExecutionSlots() {
+    let session = MobileSession(preview: true)
+    session.navigation.tab = .more
+    session.navigation[path: .more] = [.agent(PreviewIDs.atlas)]
+    let screen = session.navigation.screen(model: session.model)
+    #expect(screen.section == .agents)
+    #expect(
+      screen.queries == [
+        ReadQuery(.agent, id: PreviewIDs.atlas), ReadQuery(.environment, id: PreviewIDs.atlas),
+      ])
+  }
+  @Test
   func navigationKeepsIndependentPathsFiltersAndTaskSections() throws {
     let session = MobileSession(preview: true)
     let navigation = session.navigation

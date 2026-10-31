@@ -7,6 +7,10 @@
     var body: some View {
       List {
         Section("Shared Foundation") {
+          if session.model.announcementAuthorityAvailable {
+            Button("Announce to all agents") { session.model.announcement = AnnouncementRequest() }
+              .disabled(!session.manualAvailable)
+          }
           NavigationLink(
             "Agents", value: MobileDestination.records(ReadQuery(.agents), title: "Agents"))
           NavigationLink(
@@ -145,6 +149,7 @@
               ReadQuery(.diagnostics, id: id), title: "Saved diagnostics"))
           PhoneRecord(value: agent)
         }
+        PhoneAgentEnvironment(session: session, agentID: id)
       }.navigationTitle("Agent")
     }
   }
@@ -158,6 +163,13 @@
         PhoneResource(state: session.model.resource(query)) { project in
           Text(project["name"]?.string ?? id).font(.title.bold())
           Text(project["description"]?.string ?? "Description not supplied").textSelection(.enabled)
+          if session.model.actor?.founder == true
+            || project["delegates"]?.array?.contains(.string(session.model.actor?.id ?? "")) == true
+          {
+            Button("Announce to this project") {
+              session.model.announcement = AnnouncementRequest(scope: "project", project: id)
+            }.disabled(!session.manualAvailable || project["archived"]?.boolean == true)
+          }
           PhoneAction(
             title: "Edit project", symbol: "pencil", session: session,
             request: .init(.projectEdit, target: id, basis: project))

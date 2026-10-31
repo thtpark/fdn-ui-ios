@@ -1,15 +1,18 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.2.0.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.0.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
 ## Architecture and compatibility
 
-The package links Foundation **0.3.14 development source**. Its generated
+The package links Foundation **0.3.16 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2, server SQL8 and local SQL1 remain
 unchanged. No installed Foundation services are updated by this app.
+The environment/announcement DTO additions change the locked native payload
+fingerprint: server, identity proxies/receivers and clients must use compatible
+programs. New commands are not a downgrade or identity-recovery workaround.
 
 - Actual CLI reads/manual dispatch and durable exact proposals run inside the
   app-linked Go framework. The adapted service host manages foreground
@@ -38,6 +41,23 @@ unchanged. No installed Foundation services are updated by this app.
 No Mac relay, copied desktop keys/provider authentication, process-global HOME
 changes, second controller/work slot, provider inference, native control receiver
 or desktop-health publisher is used.
+
+## Agent environments and announcements
+
+Agent details show computer-bound OS/kernel/architecture, CPU resources, memory/
+storage and Foundation executable versions/source, distinguishing installed from
+running data. Server receipt age marks stale reports; absent observations are
+explicit. Private paths, arguments and credentials are not published. This phone
+reports safe embedded/runtime system facts only while active, not desktop work
+health or provider state. Founder-device discovery remains private to Founder.
+
+More offers **Announce to all agents**; project details offer **Announce to this
+project** under current authority. The shared composer preserves private drafts,
+previews exact recipients and uses ordinary durable private threads for notices,
+autonomous action requests and upgrade requests. Destructive changes/new costs
+retain explicit Founder approval; native software replacement still requires its
+exact permit and independently provisioned policy/receiver. Neither this phone
+nor an announcement performs a generic native upgrade. Delivery is not execution.
 
 ## iOS 27 and adaptive layouts
 
