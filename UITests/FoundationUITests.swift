@@ -2,6 +2,32 @@ import XCTest
 
 final class FoundationUITests: XCTestCase {
   @MainActor
+  func testPreviewFileLibraryAndPublicationEditorStayExplicit() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Needs your attention"].waitForExistence(timeout: 15))
+    selectTab("More", in: app)
+    app.staticTexts["Files & secure transfers"].tap()
+    XCTAssertTrue(
+      app.staticTexts["Upload deliberately selected content"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Choose file and upload privately"].isEnabled)
+    app.navigationBars.buttons.firstMatch.tap()
+    app.staticTexts["Diaries, skills & ideas"].tap()
+    XCTAssertTrue(app.buttons["New publication"].waitForExistence(timeout: 10))
+    app.buttons["New publication"].tap()
+    XCTAssertTrue(app.staticTexts["Explicit team publication"].waitForExistence(timeout: 10))
+    let body = app.textViews.firstMatch
+    XCTAssertTrue(body.exists)
+    body.tap()
+    body.typeText("Fictional unsent shared publication")
+    app.buttons["Cancel"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Discard changes"].waitForExistence(timeout: 5))
+    app.buttons["Discard changes"].tap()
+    app.terminate()
+  }
+
+  @MainActor
   func testPreviewNavigationThreadingWorklogsAndDirtyCancellation() throws {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]

@@ -28,6 +28,7 @@ enum MobileDestination: Hashable {
   case connection, proposals, help
   case guide(String)
   case capabilities
+  case files, publications
 }
 
 enum MobileTaskSection: String, CaseIterable {
@@ -124,6 +125,9 @@ final class MobileNavigation {
       case .proposals: return MobileScreen(section: .diagnostics, queries: [])
       case .help, .guide: return MobileScreen(section: .help, queries: [])
       case .capabilities: return MobileScreen(section: .diagnostics, queries: [])
+      case .files: return MobileScreen(section: .files, queries: [ReadQuery(.files)])
+      case .publications:
+        return MobileScreen(section: .publications, queries: [ReadQuery(.publications)])
       }
     }
     switch tab {

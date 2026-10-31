@@ -1,5 +1,6 @@
 #if os(iOS)
   import FoundationCore
+  import FoundationMedia
   import SwiftUI
 
   struct PhoneInbox: View {
@@ -144,7 +145,7 @@
       VStack(alignment: .leading, spacing: 14) {
         Text(model.name(for: message["sender_id"]?.string)).font(.headline)
         PhoneTimestamp(seconds: message["created_at"]?.integer, label: "Sent")
-        Text(message["body"]?.string ?? "Not supplied").textSelection(.enabled)
+        AttachmentContent(model: model, record: message)
         Text("Disposition: \(message["state"]?.string ?? "Not supplied")").font(.subheadline)
         if let read = message["read_at"]?.integer, read > 0 {
           PhoneTimestamp(seconds: read, label: "Read")

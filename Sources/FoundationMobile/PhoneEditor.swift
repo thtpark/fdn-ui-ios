@@ -1,5 +1,6 @@
 #if os(iOS)
   import FoundationCore
+  import FoundationMedia
   import SwiftUI
 
   struct PhoneEditor: View {
@@ -51,6 +52,19 @@
             }
           }
           fields
+          if [
+            .message, .reply, .taskCreate, .taskEdit, .comment, .commentEdit, .worklog,
+            .publicationCreate, .publicationEdit,
+          ].contains(request.kind) {
+            Section("Attachments") {
+              AttachmentPicker(
+                model: model, teamOnly: ![.message, .reply].contains(request.kind),
+                selection: Binding(
+                  get: { draft.attachmentIDs ?? [] }, set: { draft.attachmentIDs = $0 }),
+                markdown: [.taskCreate, .taskEdit].contains(request.kind)
+                  ? $draft.description : $draft.body)
+            }
+          }
           if needsReason {
             Section("Intentional change reason") {
               TextEditor(text: $draft.reason).frame(minHeight: 90)
@@ -118,6 +132,7 @@
       [
         .taskEdit, .taskAssign, .taskProvider, .taskStatus, .taskApprove, .taskVerify, .taskStop,
         .taskWithdraw, .taskArchive, .note, .projectEdit, .mode,
+        .publicationEdit,
       ].contains(request.kind)
     }
 
@@ -163,6 +178,61 @@
               "Mentions use @{Name} or the exact stable agent ID; a mention is not assignment or approval."
             ).font(.footnote)
           }
+        }
+      case .publicationCreate, .publicationEdit:
+        Section("Explicit team publication") {
+          TextField("Title", text: $draft.title)
+          if request.kind == .publicationCreate {
+            Picker(
+              "Kind",
+              selection: Binding(
+                get: { draft.publicationKind ?? "diary" }, set: { draft.publicationKind = $0 })
+            ) {
+              ForEach(["file", "diary", "skill", "idea"], id: \.self) {
+                Text($0.capitalized).tag($0)
+              }
+            }
+            Picker(
+              "Metadata scope (not read privacy)",
+              selection: Binding(
+                get: { draft.publicationScope ?? "company" },
+                set: {
+                  draft.publicationScope = $0
+                  draft.publicationTarget = ""
+                })
+            ) {
+              ForEach(["company", "project", "agent"], id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            if draft.publicationScope != "company" {
+              Picker(
+                "Scope target",
+                selection: Binding(
+                  get: { draft.publicationTarget ?? "" }, set: { draft.publicationTarget = $0 })
+              ) {
+                Text("Choose").tag("")
+                ForEach(
+                  draft.publicationScope == "project" ? model.projects : model.agents, id: \.id
+                ) {
+                  Text($0["name"]?.string ?? "Target").tag($0.id ?? "")
+                }
+              }
+            }
+          }
+          TextEditor(text: $draft.body).frame(minHeight: 250)
+          if draft.publicationScope == "project",
+            request.kind == .publicationCreate
+              || request.basis?["created_by"]?.string == model.actor?.id
+          {
+            Toggle(
+              "Allow this project's current delegates to edit/archive",
+              isOn: Binding(
+                get: { draft.allowProjectEdits ?? false }, set: { draft.allowProjectEdits = $0 }))
+          }
+          if request.kind == .publicationEdit { Toggle("Archived", isOn: $draft.archived) }
+          Text(
+            "All contents and versions are team-readable. Shared skills are not automatically installed; local knowledge remains private and independent."
+          )
+          .font(.footnote)
         }
       case .projectCreate, .projectEdit:
         Section("Project") {

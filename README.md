@@ -1,15 +1,16 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.0.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.1.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
 ## Architecture and compatibility
 
-The package links Foundation **0.3.17 development source**. Its generated
+The package links Foundation **0.3.18 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
-Application/API schema 2, native protocol 2, server SQL8 and local SQL1 remain
-unchanged. No installed Foundation services are updated by this app.
+Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
+server SQL9 appends deliberate publications and private file storage.
+No installed Foundation services are updated by this app.
 The environment/announcement DTO additions change the locked native payload
 fingerprint: server, identity proxies/receivers and clients must use compatible
 programs. New commands are not a downgrade or identity-recovery workaround.
@@ -41,6 +42,33 @@ programs. New commands are not a downgrade or identity-recovery workaround.
 No Mac relay, copied desktop keys/provider authentication, process-global HOME
 changes, second controller/work slot, provider inference, native control receiver
 or desktop-health publisher is used.
+
+## Files, publications and inline media
+
+More includes Files & secure transfers and Diaries, skills & ideas. Explicit
+file-picker imports upload only the selected content, privately, in 256 KiB
+in-memory JSON chunks through the existing app-private authenticated proxy;
+there are no generic file-path inputs or subprocesses. The 1 GiB file limit,
+exact staged operations, private source copies/journals and verified download
+receipts are shared with macOS. Keep the app foreground; interruption retains
+the original operation for explicit resume/reconciliation.
+
+Owner publication is required before shared task/comment/worklog/publication
+attachments. Private messages/announcements grant only their exact recipients.
+Designated one-recipient transfers may atomically notify their owner and delete
+live content after verified receiver receipt; ordinary attachments remain
+retained. Deletion is not erasure from backups/free pages or downloaded copies.
+Creator-owned diaries/shared skills/ideas retain immutable versions; scope is
+metadata, not private readership or automatic skill installation.
+
+FoundationMedia renders `![label](foundation-file://FILE_ID)` from authorized,
+verified owner-only local caches with bounded image thumbnails/native video
+players. Preview is read-only; Download verifies and persists before receipt;
+export is explicit. External URLs/HTML/SVG are not automatically loaded or
+executed. SQL9 and the additive native ledger require compatible server/proxies/
+clients/receivers in server-first rollout, not key recovery or a downgrade.
+Fixtures/development builds are not live transfer, physical-device, publication
+or production qualification.
 
 ## Agent environments and announcements
 

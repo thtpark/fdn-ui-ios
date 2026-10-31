@@ -92,6 +92,8 @@
             case .help: PhoneHelp(session: session)
             case .guide(let path): PhoneGuide(session: session, path: path)
             case .capabilities: PhoneCapabilities(session: session)
+            case .files: PhoneSharedLibrary(session: session, files: true)
+            case .publications: PhoneSharedLibrary(session: session, files: false)
             }
           }
       }

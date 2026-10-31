@@ -12,6 +12,7 @@ let package = Package(
       name: "FoundationMobile",
       dependencies: [
         "FoundationRuntime", .product(name: "FoundationCore", package: "fdn-ui-macos"),
+        .product(name: "FoundationMedia", package: "fdn-ui-macos"),
       ],
       linkerSettings: [.linkedLibrary("resolv"), .linkedFramework("Security")]),
     .testTarget(

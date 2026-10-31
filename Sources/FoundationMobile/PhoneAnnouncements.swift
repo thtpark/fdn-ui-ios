@@ -1,5 +1,6 @@
 #if os(iOS)
   import FoundationCore
+  import FoundationMedia
   import SwiftUI
 
   struct PhoneAnnouncement: View {
@@ -24,6 +25,12 @@
             Button("Use upgrade request template") { composer.draft.useUpgradeRequest() }
             TextField("Title", text: $composer.draft.title)
             TextEditor(text: $composer.draft.body).frame(minHeight: 200)
+            AttachmentPicker(
+              model: session.model, teamOnly: false,
+              selection: Binding(
+                get: { composer.draft.attachmentIDs ?? [] },
+                set: { composer.draft.attachmentIDs = $0 }),
+              markdown: $composer.draft.body)
             Text(
               composer.draft.kind == "notice"
                 ? "Delivered without an automatic response request."

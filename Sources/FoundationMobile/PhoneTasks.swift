@@ -1,5 +1,6 @@
 #if os(iOS)
   import FoundationCore
+  import FoundationMedia
   import SwiftUI
 
   struct PhoneTasks: View {
@@ -92,11 +93,12 @@
             case .overview:
               PhoneCard {
                 Text("Instructions").font(.title2.bold())
-                Text(task["description"]?.string ?? "Not supplied").textSelection(.enabled)
+                AttachmentContent(model: model, record: task, field: "description")
               }
               PhoneCard {
                 Text("Acceptance criteria").font(.title2.bold())
-                Text(task["acceptance_criteria"]?.string ?? "Not supplied").textSelection(.enabled)
+                AttachmentContent(
+                  model: model, record: task, field: "acceptance_criteria", showFiles: false)
               }
               PhoneCard {
                 Text("Assignment and policy").font(.title2.bold())
@@ -274,7 +276,7 @@
         if let edited = entry["updated_at"]?.integer, edited > (entry["created_at"]?.integer ?? 0) {
           PhoneTimestamp(seconds: edited, label: "Edited")
         }
-        Text(entry["body"]?.string ?? "Not supplied").textSelection(.enabled)
+        AttachmentContent(model: session.model, record: entry)
         PhoneAction(
           title: entry["kind"]?.string == "worklog" ? "Comment on worklog" : "Reply",
           symbol: "arrowshape.turn.up.left",

@@ -7,6 +7,8 @@
     var body: some View {
       List {
         Section("Shared Foundation") {
+          NavigationLink("Files & secure transfers", value: MobileDestination.files)
+          NavigationLink("Diaries, skills & ideas", value: MobileDestination.publications)
           if session.model.announcementAuthorityAvailable {
             Button("Announce to all agents") { session.model.announcement = AnnouncementRequest() }
               .disabled(!session.manualAvailable)
