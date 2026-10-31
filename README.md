@@ -6,7 +6,7 @@ simulators. This is not a production or physical-device qualification claim.
 
 ## Architecture and compatibility
 
-The package links Foundation **0.3.16 development source**. Its generated
+The package links Foundation **0.3.17 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2, server SQL8 and local SQL1 remain
 unchanged. No installed Foundation services are updated by this app.
@@ -50,6 +50,9 @@ running data. Server receipt age marks stale reports; absent observations are
 explicit. Private paths, arguments and credentials are not published. This phone
 reports safe embedded/runtime system facts only while active, not desktop work
 health or provider state. Founder-device discovery remains private to Founder.
+Environment reporting reuses the private startup capacity snapshot, refreshing
+only live usage/runtime details. Embedded initialization performs no desktop
+tool/network discovery, and reporting does not invalidate the startup review.
 
 More offers **Announce to all agents**; project details offer **Announce to this
 project** under current authority. The shared composer preserves private drafts,
