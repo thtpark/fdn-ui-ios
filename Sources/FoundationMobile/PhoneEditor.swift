@@ -18,7 +18,8 @@
     private var model: AppModel { session.model }
     private var dirty: Bool { draft != original || restored }
     private var canPublish: Bool {
-      session.manualAvailable
+      guard request.kind != .signInRequest else { return false }
+      return session.manualAvailable
         || (session.foreground && model.connected && model.actor?.founder == true
           && request.kind == .mode && draft.choice == "manual")
     }
@@ -240,6 +241,13 @@
           TextEditor(text: $draft.body).frame(minHeight: 250)
           Toggle("Selected", isOn: $draft.selected)
           Toggle("Archived", isOn: $draft.archived)
+        }
+      case .signInRequest:
+        Section {
+          PhoneError(
+            text:
+              "Fresh sign-in requests and protected terminal/VNC clients are available in the macOS app, not this foreground phone runtime."
+          )
         }
       case .preferences, .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
         Section {
