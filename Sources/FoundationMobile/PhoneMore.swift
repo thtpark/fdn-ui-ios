@@ -215,7 +215,11 @@
                     failure = error.localizedDescription
                   }
                 }
-              }.disabled(!session.manualAvailable)
+              }.disabled(
+                !session.manualAvailable
+                  && !(proposal.mutation.kind == .messageRead && session.foreground
+                    && session.model.messageReadAvailable)
+              )
             }
             if let result = proposal.result { PhoneRecord(value: result, title: "Retained result") }
           }.padding(.vertical, 10)

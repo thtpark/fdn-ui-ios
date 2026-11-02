@@ -70,6 +70,43 @@ struct AdaptiveMobileTests {
   }
 
   @Test
+  func displayedPhoneMessageAcknowledgesReadingButBackgroundFetchAndSentRepliesDoNot() async throws
+  {
+    let root = try fixtureDirectory()
+    let session = MobileSession(preview: true, root: root)
+    await session.activate()
+    let model = session.model
+    let incoming = try #require(model.resource(ReadQuery(.inbox)).items.first)
+    let id = try incoming.requiredString("id")
+    await model.load(ReadQuery(.message, id: id))
+    #expect(model.proposals.isEmpty)
+    #expect(model.resource(ReadQuery(.message, id: id)).value?["read_at"] == nil)
+    await model.acknowledgeDisplayedMessage(incoming)
+    let read = try #require(model.resource(ReadQuery(.message, id: id)).value)
+    #expect((read["read_at"]?.integer ?? 0) > 0)
+    #expect(read["state"] == incoming["state"])
+    #expect(model.notice == "CLI warnings: Preview change only; nothing was published or executed.")
+    var parent = read
+    let recipient = try read.requiredString("sender_id")
+    for turn in 1...2 {
+      let request = EditorRequest(.reply, target: try parent.requiredString("id"), basis: parent)
+      var draft = EditorDraft(request: request, actorID: PreviewIDs.mira)
+      #expect(draft.recipient == recipient)
+      #expect(draft.responseRequested)
+      draft.body = "Phone follow-up \(turn)"
+      let proposal = try await model.perform(draft.mutation(for: request))
+      parent = try #require(proposal.result)
+      #expect(parent["recipient_id"]?.string == recipient)
+      #expect(parent["sender_id"]?.string == PreviewIDs.mira)
+      await model.acknowledgeDisplayedMessage(parent)
+    }
+    #expect(model.proposals.filter { $0.mutation.kind == .messageRead }.count == 1)
+    #expect(model.resource(ReadQuery(.provider)).value == nil)
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
+  @Test
   func recordIdentitiesRemainStableWhenRowsMoveOrContentChanges() throws {
     let first = JSONValue.object(["id": .string("run_first"), "summary": .string("Old summary")])
     let edited = JSONValue.object([

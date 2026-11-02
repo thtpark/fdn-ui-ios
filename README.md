@@ -168,7 +168,15 @@ drafts/proposals use an isolated temporary preview directory.
   separate Worklogs, runs/results, retained history, policies and technical data.
 - Inbox: Pending/Received/Sent, distinct conversations with the same agent,
   original-message context across pages, dated replies and per-message actions.
-  Opening never acknowledges reading.
+  Displayed incoming bodies automatically acknowledge reading separately from
+  response/disposition. iOS 18+ uses scroll-viewport visibility; iOS 17 uses body
+  appearance. Background fetches, mailbox rows, sent messages and protected
+  runtime controls remain unacknowledged. Reading works in either mode without
+  provider checks or publishing authority; uncertain exact proposals are retained
+  for deliberate reconciliation, never automatically retried.
+  Successful automatic receipts update the timestamp without a modal success
+  alert; errors, warnings and uncertain outcomes remain visible.
+  Consecutive replies retain the other party even after this actor's own reply.
 - Notes: company/project/agent documents, timestamps, revisions, history and
   intentional publishing.
 - More: agents/projects, activity/mentions, Founder-device metadata, private

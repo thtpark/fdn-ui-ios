@@ -21,6 +21,7 @@
     private var canPublish: Bool {
       guard request.kind != .signInRequest else { return false }
       return session.manualAvailable
+        || (session.foreground && request.kind == .messageRead && model.messageReadAvailable)
         || (session.foreground && model.connected && model.actor?.founder == true
           && request.kind == .mode && draft.choice == "manual")
     }

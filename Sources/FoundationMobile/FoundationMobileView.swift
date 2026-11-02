@@ -192,7 +192,7 @@
               )
               LabeledContent(
                 "Mentions loaded", value: "\(model.resource(ReadQuery(.mentions)).items.count)")
-              Text("Loaded scope, not global totals. Opening a message does not mark it read.")
+              Text("Loaded scope, not global totals. Displayed incoming messages are marked read.")
                 .font(.footnote).foregroundStyle(.secondary)
             }
             PhoneCard {

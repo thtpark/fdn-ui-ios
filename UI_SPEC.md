@@ -115,15 +115,22 @@ The static detail artboard shows entry points; it is not an editable native UI.
 - Pending/Received/Sent mailbox filters, urgent filtering and retained paging.
 - Group by the actual starting message, not merely the other agent; fetch
   original context outside the current folder/page read-only.
-- No automatic read acknowledgement on selection/scroll.
+- Background reads and mailbox rows never acknowledge reading. Displayed incoming
+  bodies submit a separate recipient-only acknowledgement (scroll-viewport
+  visibility on iOS 18+, body appearance on iOS 17).
 - Thread view shows actual parties, exact kind, disposition, `read_at`, expiry
   and response lifecycle as separate fields.
 - Explicit Mark read and Mark handled/Defer actions in manual when allowed.
+  Read acknowledgement and exact reconciliation also work in AI mode without
+  changing mode/disposition, invoking a provider or unlocking publishing. Hidden/
+  background, sent and protected-control bodies do not trigger acknowledgement;
+  uncertain proposals are never automatically replayed.
 - Compose/reply sheet with recipient, message body, optional urgent and
   **Request a response** on by default for new messages and human replies.
   AI-mode recipients generate AI replies under their own gates; manual-mode
   recipients await a human. Allow explicit opt-out and preserve restored drafts.
-- Reply retains the existing parties/reference. Sent uses real server history,
+- Reply retains the existing parties/reference, including consecutive replies
+  after this actor's own preceding message. Sent uses real server history,
   not an artificial app-local archive.
 - Retained messages can open by ID. Diagnose is read-only and party-private.
 - Protected authentication/permission notices show safe metadata and actual
@@ -175,7 +182,8 @@ not per-device observations. Every unsupported platform feature explains why.
 
 Use the same authoritative mode/write rules as macOS:
 
-- AI: viewing only, human inputs visibly locked; Founder can deliberately pause.
+- AI: viewing and incoming-message read acknowledgement only; human publishing
+  stays locked and Founder can deliberately pause.
 - Manual: writing available only with current identity/mode/operation authority.
 - Unknown/offline/revoked: retain local drafts, lock dispatch, show exact reason.
 - Pending pause: don't optimistically unlock or claim native work stopped.

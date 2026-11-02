@@ -21,7 +21,7 @@
           }.pickerStyle(.segmented)
           if model.inboxFolder == "pending" { Toggle("Urgent only", isOn: $model.inboxUrgent) }
           Text(
-            "One row per thread, anchored by the first message. Opening never acknowledges reading."
+            "One row per thread, anchored by the first message. Displayed incoming messages are marked read."
           )
           .font(.footnote).foregroundStyle(.secondary)
           HStack {
@@ -145,7 +145,7 @@
       VStack(alignment: .leading, spacing: 14) {
         Text(model.name(for: message["sender_id"]?.string)).font(.headline)
         PhoneTimestamp(seconds: message["created_at"]?.integer, label: "Sent")
-        AttachmentContent(model: model, record: message)
+        MessageContent(model: model, message: message)
         HumanHelpButton(model: model, message: message)
         Text("Disposition: \(message["state"]?.string ?? "Not supplied")").font(.subheadline)
         if let read = message["read_at"]?.integer, read > 0 {
