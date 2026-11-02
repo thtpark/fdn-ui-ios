@@ -3,6 +3,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 bash scripts/build-runtime.sh
+test -f "$ROOT/../fdn-ui-macos/node_modules/@novnc/novnc/LICENSE.txt"
+test -f "$ROOT/../fdn-ui-macos/node_modules/@novnc/novnc/core/rfb.js"
+/usr/bin/ditto "$ROOT/../fdn-ui-macos/node_modules/@novnc/novnc" "$ROOT/.build/noVNC"
 swift "$ROOT/../fdn-ui-macos/scripts/generate-icon.swift" "$ROOT/.build/Foundation.iconset"
 /usr/bin/ditto "$ROOT/.build/Foundation.iconset/icon_512x512@2x.png" "$ROOT/Assets/Assets.xcassets/AppIcon.appiconset/Foundation.png"
 xcodegen generate

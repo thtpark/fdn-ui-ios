@@ -146,6 +146,7 @@
         Text(model.name(for: message["sender_id"]?.string)).font(.headline)
         PhoneTimestamp(seconds: message["created_at"]?.integer, label: "Sent")
         AttachmentContent(model: model, record: message)
+        HumanHelpButton(model: model, message: message)
         Text("Disposition: \(message["state"]?.string ?? "Not supplied")").font(.subheadline)
         if let read = message["read_at"]?.integer, read > 0 {
           PhoneTimestamp(seconds: read, label: "Read")

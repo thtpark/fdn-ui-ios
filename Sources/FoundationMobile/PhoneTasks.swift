@@ -163,6 +163,9 @@
         }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
       }.background(Color(.systemGroupedBackground))
         .navigationTitle("Task").navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top, spacing: 0) {
+          if let task = model.resource(query).value { TaskStatusBanner(task: task) }
+        }
         .modifier(TaskActionBar(session: session, taskID: id))
     }
   }

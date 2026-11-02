@@ -42,6 +42,13 @@ public final class MobileSession {
 
   public var manualAvailable: Bool { foreground && model.manualAvailable }
 
+  func humanRuntime() throws -> NativeRuntime {
+    guard foreground, model.connected, let runtime else {
+      throw CLIFailure.invalid("An active foreground connection is required for human assistance.")
+    }
+    return runtime
+  }
+
   func show(_ screen: MobileScreen) async {
     guard foreground, model.connected else { return }
     model.section = screen.section

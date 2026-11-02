@@ -1,12 +1,22 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.2.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.3.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
 ## Architecture and compatibility
 
-The package links Foundation **0.3.21 development source**. Its generated
+Unexpired protected help messages offer a typed terminal/screen-session action.
+The phone reviews/reuses exact scoped grants or requests explicit Founder
+authorization, then opens a protected in-app tmux or VNC viewer. Terminal bytes
+cross only the app-private binary C bridge, never JSON/status/proposals/logs;
+clipboard transfer is disabled. The ephemeral VNC browser uses bundled noVNC,
+localhost-only access and existing pinned SSH/mTLS. Backgrounding closes owned
+viewers; headless targets cannot offer VNC. Task status stays pinned above
+scrolling detail content. These capabilities are source/build tested, not
+physical-phone protected sign-in/network/privacy qualification.
+
+The package links Foundation **0.3.22 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
 server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
@@ -253,7 +263,7 @@ Local compilation and fixtures are **not** proof of an enrolled physical phone,
 protected-data/network/force-kill recovery, live provider behavior, signed
 installation, production suitability or App Store acceptance. Those remain
 separate gates. The phone cannot execute providers, task claims, shells, Git
-tools, desktop workspaces/inventory, VNC/terminal viewers, host services or
+tools, desktop workspaces/inventory, host services or
 native maintenance/reset/upgrade controls.
 
 ## Design and source references

@@ -31,7 +31,7 @@ final class NativeRuntimeTests: XCTestCase {
     let version = try await client.query(ReadQuery(.version))
     XCTAssertEqual(version.data["api_version"]?.integer, 2)
     XCTAssertEqual(version.data["schema_version"]?.integer, 2)
-    XCTAssertTrue(version.data["version"]?.string?.hasPrefix("0.3.21") == true)
+    XCTAssertTrue(version.data["version"]?.string?.hasPrefix("0.3.22") == true)
     let guide = try await client.query(ReadQuery(.guide, id: "COMMANDS.md"))
     XCTAssertTrue(guide.data["content"]?.string?.contains("discussion show") == true)
     XCTAssertTrue(guide.data["content"]?.string?.contains("file transfer") == true)

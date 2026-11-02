@@ -22,6 +22,7 @@
       }
       .tint(Color(red: 0.18, green: 0.43, blue: 0.40))
       .sheet(item: $model.editor) { PhoneEditor(session: session, request: $0) }
+      .sheet(item: $model.humanHelp) { PhoneHumanHelpSheet(session: session, help: $0) }
       .sheet(item: $model.announcement) { PhoneAnnouncement(session: session, request: $0) }
       .modifier(PhoneNotice(notice: $model.notice))
       .task(

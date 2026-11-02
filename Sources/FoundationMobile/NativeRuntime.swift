@@ -118,6 +118,62 @@ public final class NativeRuntime: @unchecked Sendable {
   public func status() async throws -> JSONValue {
     try await call(.object(["op": .string("runtime.status")])).data
   }
+  public func humanRead(_ human: UInt64) async throws -> Data? {
+    let handle = try currentHandle()
+    return try await Task.detached(priority: .userInitiated) {
+      var buffer = Data(count: 64 * 1024)
+      let count = buffer.withUnsafeMutableBytes { bytes in
+        FDNMobileHumanRead(
+          handle, human, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), Int64(bytes.count))
+      }
+      guard count >= 0 else {
+        throw CLIFailure(code: "transport", message: "The protected terminal stream disconnected.")
+      }
+      if count == 0 { return nil }
+      buffer.count = Int(count)
+      return buffer
+    }.value
+  }
+  public func humanWrite(_ human: UInt64, data: Data) async throws {
+    guard !data.isEmpty, data.count <= 64 * 1024 else {
+      throw CLIFailure.invalid("Protected terminal input exceeds its bounded frame.")
+    }
+    let handle = try currentHandle()
+    try await Task.detached(priority: .userInitiated) {
+      var offset = 0
+      while offset < data.count {
+        var chunk = Data(data.dropFirst(offset))
+        let count = chunk.withUnsafeMutableBytes { bytes in
+          FDNMobileHumanWrite(
+            handle, human, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), Int64(bytes.count))
+        }
+        guard count > 0 else {
+          throw CLIFailure(code: "transport", message: "The protected terminal input was not delivered.")
+        }
+        offset += Int(count)
+      }
+    }.value
+  }
+  public func humanURL(_ human: UInt64) async throws -> URL {
+    let handle = try currentHandle()
+    for _ in 0..<100 {
+      try Task.checkCancellation()
+      if let pointer = FDNMobileHumanURL(handle, human) {
+        defer { FDNMobileFree(pointer) }
+        if let string = String(validatingCString: pointer), !string.isEmpty,
+          let url = URL(string: string), url.scheme == "http", url.host == "127.0.0.1",
+          url.path == "/bootstrap", url.port != nil
+        { return url }
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    throw CLIFailure(code: "unavailable", message: "The protected screen viewer did not become ready.")
+  }
+  public func closeHuman(_ human: UInt64) throws {
+    guard FDNMobileHumanClose(try currentHandle(), human) == 0 else {
+      throw CLIFailure(code: "transport", message: "Protected session cleanup requires inspection.")
+    }
+  }
   public func prepare(name: String) async throws -> JSONValue {
     try await call(.object(["op": .string("runtime.prepare"), "name": .string(name)])).data
   }
