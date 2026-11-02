@@ -1,6 +1,6 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.3.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.4.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
@@ -16,7 +16,7 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
-The package links Foundation **0.3.22 development source**. Its generated
+The package links Foundation **0.3.23 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
 server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
