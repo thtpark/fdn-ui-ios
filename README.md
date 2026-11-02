@@ -1,15 +1,18 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.1.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.2.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
 ## Architecture and compatibility
 
-The package links Foundation **0.3.18 development source**. Its generated
+The package links Foundation **0.3.21 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
-server SQL9 appends deliberate publications and private file storage.
+server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
+preserving SQL9 publications/file metadata and existing recovery evidence.
+Shared native downloads retain a verified/synced app-local copy before receipt;
+the embedded CLI requires that private local path and never sends it to Foundation.
 No installed Foundation services are updated by this app.
 The environment/announcement DTO additions change the locked native payload
 fingerprint: server, identity proxies/receivers and clients must use compatible
