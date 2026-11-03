@@ -148,11 +148,43 @@ floating-diamond app icon and builds the simulator app. Frameworks, generated
 projects and build products are ignored, not checked-in or downloaded releases.
 Signing is disabled for this development build.
 
+### TestFlight distribution
+
+Release uses team `77LV5LGH87`, bundle ID `works.fdn.mobile`, the installed
+Apple Distribution identity and the
+`Fdn Founder View App Store (works.fdn.mobile)` provisioning profile.
+The profile must permit the existing Data Protection entitlement,
+`NSFileProtectionCompleteUntilFirstUserAuthentication`. Debug simulator signing
+remains disabled. The installed app name is **Fdn Founder View**.
+
+Keep API keys, certificates, archives, exported IPAs and logs in the ignored
+`.local/` directory; never commit private keys. The distribution certificate's
+matching private key must be available in the signing keychain.
+
+Rebuild source-bound runtime slices and resources with `bash scripts/build-app.sh`,
+then run the local checks below before distributing. Archive and export locally:
+
+```sh
+xcodebuild -project Foundation.xcodeproj -scheme Foundation \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath .build/xcode -archivePath .local/FdnFounderView.xcarchive archive
+xcodebuild -exportArchive -archivePath .local/FdnFounderView.xcarchive \
+  -exportOptionsPlist scripts/TestFlightExportOptions.plist \
+  -exportPath .local/TestFlight
+```
+
+These commands do not upload. Before the first upload, create the app record in
+App Store Connect with the matching bundle ID; Apple's public API cannot create
+that record. Confirm encryption/export compliance for the embedded SSH/mTLS
+implementation rather than assuming an exemption. Increment the build number in
+`project.yml` for subsequent uploads. A signed archive or exported IPA alone is
+not evidence of passing tests, physical-device qualification or Apple approval.
+
 Install on a **dedicated** simulator using its actual identifier:
 
 ```sh
 xcrun simctl install "$SIMULATOR_ID" .build/xcode/Build/Products/Debug-iphonesimulator/Foundation.app
-xcrun simctl launch "$SIMULATOR_ID" dev.foundation.mobile --preview
+xcrun simctl launch "$SIMULATOR_ID" works.fdn.mobile --preview
 ```
 
 Preview uses fictional data: 144 messages in distinct original-root
