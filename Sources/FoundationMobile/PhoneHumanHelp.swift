@@ -48,6 +48,22 @@
         }
         fields["assets_dir"] = .string(assets.path)
       }
+      return try await run(runtime: runtime, fields: fields, mode: help.mode, operation: operation)
+    }
+
+    func runSharing(runtime: NativeRuntime, target: String, mode: String, operation: String) async throws -> CLIResponse {
+      var fields: [String: JSONValue] = ["target_id": .string(target), "mode": .string(mode)]
+      if mode == "vnc" {
+        guard let assets = Bundle.main.url(forResource: "noVNC", withExtension: nil) else {
+          throw CLIFailure.invalid("This build lacks its bundled trusted VNC viewer.")
+        }
+        fields["assets_dir"] = .string(assets.path)
+      }
+      return try await run(runtime: runtime, fields: fields, mode: mode, operation: operation)
+    }
+
+    private func run(runtime: NativeRuntime, fields: [String: JSONValue], mode: String, operation: String) async throws -> CLIResponse {
+      self.runtime = runtime
       let opened = try await runtime.call(
         .object([
           "op": .string("human.open"), "operation_id": .string(operation),
@@ -65,7 +81,7 @@
         humanLink = nil
         terminal.feed(text: "\u{1b}c")
       }
-      if help.mode == "vnc" {
+      if mode == "vnc" {
         browser = try await runtime.humanURL(UInt64(id))
       } else {
         reading = Task { [weak self] in
@@ -104,7 +120,7 @@
         await preceding?.value
         do { try await runtime.humanWrite(human, data: bytes) } catch {
           self?.failure = "Protected terminal input was not delivered."
-          self?.disconnect()
+          if (error as? CLIFailure)?.code != "conflict" { self?.disconnect() }
         }
       }
     }
@@ -195,7 +211,9 @@
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-      if started {
+      if help.purpose == "sharing" {
+        PhoneSharingViewer(session: session, target: help.target, mode: help.mode)
+      } else if started {
         VStack(alignment: .leading, spacing: 12) {
           Text(help.title).font(.title2.bold())
           Text("Protected human-only view. No clipboard transfer or transcript logging.")
@@ -236,6 +254,82 @@
             }
           } catch { failure = error.localizedDescription }
         }
+      }
+    }
+  }
+  private struct PhoneSharingSelection: Identifiable {
+    let id = UUID()
+    let target: String
+    let mode: String
+  }
+
+  struct PhoneSharing: View {
+    let session: MobileSession
+    @State private var selected: PhoneSharingSelection?
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+      NavigationStack {
+        ScrollView {
+          SharingReview(model: session.model, target: session.model.selectedAgentID ?? "") { target, mode in
+            selected = PhoneSharingSelection(target: target, mode: mode)
+          }.padding()
+        }
+        .navigationTitle("Live sharing")
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        .sheet(item: $selected) { selection in
+          PhoneSharingViewer(session: session, target: selection.target, mode: selection.mode)
+        }
+      }
+    }
+  }
+
+  private struct PhoneSharingViewer: View {
+    let session: MobileSession
+    let target: String
+    let mode: String
+    @State private var connection = PhoneHumanConnection()
+    @State private var failure: String?
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+      NavigationStack {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            Text("Founder-only human viewer. Execution continues; input requires an explicit task-safe handoff.")
+              .font(.caption).foregroundStyle(.secondary)
+            if let failure = failure ?? connection.failure { Text(failure).foregroundStyle(.red) }
+            if let url = connection.browser {
+              PhoneHumanBrowser(url: url, loopback: true) { connection.failure = "The sharing viewer could not load." }
+                .frame(minHeight: 420)
+            }
+            if mode == "tmux" { HumanTerminalSurface(connection: connection).frame(minHeight: 360) }
+            SharingReview(model: session.model, target: target, allowsOpening: false) { _, _ in }
+          }.padding()
+        }
+        .navigationTitle(mode == "vnc" ? "Selected screen" : "Selected terminal")
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(connection.running ? "Disconnect" : "Close") {
+              if connection.running { connection.disconnect() } else { dismiss() }
+            }
+          }
+        }
+        .interactiveDismissDisabled(connection.running)
+        .task {
+          do {
+            let runtime = try session.humanRuntime()
+            var body: [String: JSONValue] = ["mode": .string(mode)]
+            if mode == "vnc" {
+              guard let assets = Bundle.main.url(forResource: "noVNC", withExtension: nil) else {
+                throw CLIFailure.invalid("This build lacks its bundled trusted VNC viewer.")
+              }
+              body["assets_dir"] = .string(assets.path)
+            }
+            _ = try await session.model.perform(Mutation(.sharingOpen, target: target, body: .object(body)), notifyOnSuccess: false) { operation in
+              try await connection.runSharing(runtime: runtime, target: target, mode: mode, operation: operation)
+            }
+          } catch { failure = error.localizedDescription }
+        }
+        .onDisappear { connection.disconnect() }
       }
     }
   }

@@ -4,9 +4,14 @@
 
   struct PhoneMore: View {
     let session: MobileSession
+    @State private var sharing = false
     var body: some View {
       List {
         Section("Shared Foundation") {
+          if session.model.actor?.founder == true {
+            Button("Live terminal & screen sharing") { sharing = true }
+              .disabled(!session.model.connected)
+          }
           NavigationLink("Files & secure transfers", value: MobileDestination.files)
           NavigationLink("Diaries, skills & ideas", value: MobileDestination.publications)
           if session.model.announcementAuthorityAvailable {
@@ -44,6 +49,7 @@
           NavigationLink("Runtime capabilities", value: MobileDestination.capabilities)
         }
       }.navigationTitle("More")
+        .sheet(isPresented: $sharing) { PhoneSharing(session: session) }
     }
   }
 
