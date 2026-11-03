@@ -16,7 +16,7 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
-The package links Foundation **0.3.23 development source**. Its generated
+The package links Foundation **0.3.31 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
 server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
@@ -144,7 +144,9 @@ bash scripts/build-app.sh
 The script builds device/simulator/macOS-test slices into
 `Artifacts/FoundationRuntime.xcframework`, records non-secret source/version/hash
 metadata, generates the project from [project.yml](project.yml), creates the
-floating-diamond app icon and builds the simulator app. Frameworks, generated
+floating-diamond app icon and builds the simulator app. The iOS icon is flattened
+onto an opaque 1024-pixel RGB background for App Store validation; the shared
+macOS artwork is unchanged. Frameworks, generated
 projects and build products are ignored, not checked-in or downloaded releases.
 Signing is disabled for this development build.
 
@@ -252,7 +254,11 @@ APNs relay, permanent delivery or forced desktop-health update is promised.
 bash scripts/build-runtime.sh
 swift test
 swift format lint --strict --recursive Package.swift Sources App Tests UITests
+swift format lint --strict scripts/prepare-app-icon.swift
 ```
+
+The embedded-runtime test verifies its exact version and commit against the
+generated source manifest, rather than pinning an obsolete development version.
 
 Native UI interaction tests run from the generated Foundation scheme on an
 explicitly selected dedicated simulator. They use preview only and check

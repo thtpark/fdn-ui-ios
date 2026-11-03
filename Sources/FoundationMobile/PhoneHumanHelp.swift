@@ -51,7 +51,9 @@
       return try await run(runtime: runtime, fields: fields, mode: help.mode, operation: operation)
     }
 
-    func runSharing(runtime: NativeRuntime, target: String, mode: String, operation: String) async throws -> CLIResponse {
+    func runSharing(runtime: NativeRuntime, target: String, mode: String, operation: String)
+      async throws -> CLIResponse
+    {
       var fields: [String: JSONValue] = ["target_id": .string(target), "mode": .string(mode)]
       if mode == "vnc" {
         guard let assets = Bundle.main.url(forResource: "noVNC", withExtension: nil) else {
@@ -62,7 +64,9 @@
       return try await run(runtime: runtime, fields: fields, mode: mode, operation: operation)
     }
 
-    private func run(runtime: NativeRuntime, fields: [String: JSONValue], mode: String, operation: String) async throws -> CLIResponse {
+    private func run(
+      runtime: NativeRuntime, fields: [String: JSONValue], mode: String, operation: String
+    ) async throws -> CLIResponse {
       self.runtime = runtime
       let opened = try await runtime.call(
         .object([
@@ -70,7 +74,9 @@
           "body": .object(fields),
         ]))
       let id = try opened.data.requiredInteger("human_id")
-      guard id > 0 else { throw CLIFailure.protocolError("Protected viewer omitted its owned handle.") }
+      guard id > 0 else {
+        throw CLIFailure.protocolError("Protected viewer omitted its owned handle.")
+      }
       human = UInt64(id)
       running = true
       defer {
@@ -95,7 +101,8 @@
             guard let self, self.running, !Task.isCancelled else { return }
             self.failure = "Protected terminal disconnected; inspect the retained session."
             do { try runtime.closeHuman(UInt64(id)) } catch {
-              self.failure = "Protected session cleanup is uncertain; preserve its original operation."
+              self.failure =
+                "Protected session cleanup is uncertain; preserve its original operation."
             }
           }
         }
@@ -196,7 +203,9 @@
       ) -> WKWebView? {
         if let url = navigationAction.request.url, allowed(url) {
           webView.load(navigationAction.request)
-        } else { parent.failure() }
+        } else {
+          parent.failure()
+        }
         return nil
       }
     }
@@ -270,7 +279,8 @@
     var body: some View {
       NavigationStack {
         ScrollView {
-          SharingReview(model: session.model, target: session.model.selectedAgentID ?? "") { target, mode in
+          SharingReview(model: session.model, target: session.model.selectedAgentID ?? "") {
+            target, mode in
             selected = PhoneSharingSelection(target: target, mode: mode)
           }.padding()
         }
@@ -294,12 +304,16 @@
       NavigationStack {
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
-            Text("Founder-only human viewer. Execution continues; input requires an explicit task-safe handoff.")
-              .font(.caption).foregroundStyle(.secondary)
+            Text(
+              "Founder-only human viewer. Execution continues; input requires an explicit task-safe handoff."
+            )
+            .font(.caption).foregroundStyle(.secondary)
             if let failure = failure ?? connection.failure { Text(failure).foregroundStyle(.red) }
             if let url = connection.browser {
-              PhoneHumanBrowser(url: url, loopback: true) { connection.failure = "The sharing viewer could not load." }
-                .frame(minHeight: 420)
+              PhoneHumanBrowser(url: url, loopback: true) {
+                connection.failure = "The sharing viewer could not load."
+              }
+              .frame(minHeight: 420)
             }
             if mode == "tmux" { HumanTerminalSurface(connection: connection).frame(minHeight: 360) }
             SharingReview(model: session.model, target: target, allowsOpening: false) { _, _ in }
@@ -324,8 +338,11 @@
               }
               body["assets_dir"] = .string(assets.path)
             }
-            _ = try await session.model.perform(Mutation(.sharingOpen, target: target, body: .object(body)), notifyOnSuccess: false) { operation in
-              try await connection.runSharing(runtime: runtime, target: target, mode: mode, operation: operation)
+            _ = try await session.model.perform(
+              Mutation(.sharingOpen, target: target, body: .object(body)), notifyOnSuccess: false
+            ) { operation in
+              try await connection.runSharing(
+                runtime: runtime, target: target, mode: mode, operation: operation)
             }
           } catch { failure = error.localizedDescription }
         }

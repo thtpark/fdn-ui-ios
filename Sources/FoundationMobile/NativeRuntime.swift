@@ -145,10 +145,12 @@ public final class NativeRuntime: @unchecked Sendable {
         var chunk = Data(data.dropFirst(offset))
         let count = chunk.withUnsafeMutableBytes { bytes in
           FDNMobileHumanWrite(
-            handle, human, bytes.baseAddress?.assumingMemoryBound(to: CChar.self), Int64(bytes.count))
+            handle, human, bytes.baseAddress?.assumingMemoryBound(to: CChar.self),
+            Int64(bytes.count))
         }
         guard count > 0 else {
-          throw CLIFailure(code: "transport", message: "The protected terminal input was not delivered.")
+          throw CLIFailure(
+            code: "transport", message: "The protected terminal input was not delivered.")
         }
         offset += Int(count)
       }
@@ -163,11 +165,14 @@ public final class NativeRuntime: @unchecked Sendable {
         if let string = String(validatingCString: pointer), !string.isEmpty,
           let url = URL(string: string), url.scheme == "http", url.host == "127.0.0.1",
           url.path == "/bootstrap", url.port != nil
-        { return url }
+        {
+          return url
+        }
       }
       try await Task.sleep(for: .milliseconds(100))
     }
-    throw CLIFailure(code: "unavailable", message: "The protected screen viewer did not become ready.")
+    throw CLIFailure(
+      code: "unavailable", message: "The protected screen viewer did not become ready.")
   }
   public func closeHuman(_ human: UInt64) throws {
     guard FDNMobileHumanClose(try currentHandle(), human) == 0 else {
