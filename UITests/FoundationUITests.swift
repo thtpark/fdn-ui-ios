@@ -51,6 +51,25 @@ final class FoundationUITests: XCTestCase {
   }
 
   @MainActor
+  func testSharedNotesRenderMarkdownRatherThanSourceMarkers() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("Notes", in: app)
+    XCTAssertTrue(app.staticTexts["Our mission"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Working principles"].exists)
+    XCTAssertTrue(app.staticTexts["Keep full context available."].exists)
+    XCTAssertFalse(app.staticTexts["# Our mission"].exists)
+    capture("Notes - native Markdown", app: app)
+    let principle = app.staticTexts["Keep full context available."]
+    for _ in 0..<4 where !principle.isHittable { app.swipeUp() }
+    XCTAssertTrue(principle.isHittable)
+    capture("Notes - readable Markdown list", app: app)
+  }
+
+  @MainActor
   func testMessageEditorUsesASpecificActionAndKeepsFieldNames() throws {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]

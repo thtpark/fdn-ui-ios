@@ -244,7 +244,6 @@
               if connection.running { connection.disconnect() } else { dismiss() }
             }
             Spacer()
-            if connection.running { ProgressView() }
           }
         }
         .padding(20)

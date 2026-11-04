@@ -62,7 +62,7 @@
                     }
                   }
                   if let original = conversation.original {
-                    Text(original["body"]?.string ?? "Not supplied").lineLimit(3)
+                    MarkdownPreview(original["body"]?.string ?? "Not supplied").lineLimit(3)
                     PhoneTimestamp(seconds: original["created_at"]?.integer, label: "Started")
                   } else {
                     Text(

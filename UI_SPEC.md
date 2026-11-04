@@ -8,6 +8,15 @@ See the [six-screen visual draft](designs/screens.svg) and
 
 ## 1. Experience
 
+Composers upload private attachments without delivering a standalone transfer or
+enabling delete-after-receipt. Send grants attachment access; Files & transfers
+retains the separate immediate-transfer/automatic-deletion workflow.
+
+Only initial resource reads use inline spinners. Background observation/read
+acknowledgements retain visible content and layout, including successful empty
+results; errors remain explicit. A connected terminal/screen session is not a
+loading operation.
+
 Use system typography, touch-sized controls and the same clear nouns and action
 labels as macOS. Group related values without a border around every group.
 Subtitles, introductions and helper text are optional: retain a sentence only
@@ -158,6 +167,13 @@ The static detail artboard shows entry points; it is not an editable native UI.
   expiry, not a credential form or copied secret-bearing sign-in URL.
 
 Delivery/read/handled/completed are never collapsed into one checkmark.
+
+Messages, discussions, publications, shared notes and guides use the shared
+native Markdown renderer: headings, paragraphs, lists, quotes, tables and code
+blocks retain their structure. Plain-text newlines are preserved; literal escaped
+text is not silently rewritten. Inbox previews retain inline formatting without
+raw Markdown markers or nested link actions. Remote images/HTML are not fetched
+or executed; authorized Foundation attachments retain their explicit media path.
 
 ## 7. Screen E: Notes
 

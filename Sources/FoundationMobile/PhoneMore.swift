@@ -1,5 +1,6 @@
 #if os(iOS)
   import FoundationCore
+  import FoundationMedia
   import SwiftUI
 
   struct PhoneMore: View {
@@ -265,7 +266,7 @@
     var body: some View {
       ScrollView {
         PhoneResource(state: session.model.resource(ReadQuery(.guide, id: path))) {
-          Text($0["content"]?.string ?? "Content not supplied").textSelection(.enabled).padding(20)
+          MarkdownContent($0["content"]?.string ?? "Content not supplied").padding(20)
         }
       }.navigationTitle(path).task { await session.model.loadOffline(ReadQuery(.guide, id: path)) }
     }

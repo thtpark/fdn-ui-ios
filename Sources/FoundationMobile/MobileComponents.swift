@@ -62,7 +62,7 @@
           Text("Showing saved data.").font(.caption).foregroundStyle(.secondary)
         }
       }
-      if state.loading { ProgressView("Loading").frame(maxWidth: .infinity) }
+      if state.initialLoading { ProgressView("Loading").frame(maxWidth: .infinity) }
       ForEach(state.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
       if let value = state.value {
         content(value)

@@ -1,5 +1,6 @@
 #if os(iOS)
   import FoundationCore
+  import FoundationMedia
   import SwiftUI
 
   struct PhoneNotes: View {
@@ -35,7 +36,7 @@
                 PhoneTimestamp(seconds: note["updated_at"]?.integer, label: "Updated")
                 Text(model.name(for: note["updated_by"]?.string)).font(.caption).foregroundStyle(
                   .secondary)
-                Text(
+                MarkdownContent(
                   note["content"]?.string.map { $0.isEmpty ? "No notes yet." : $0 }
                     ?? "Content not supplied"
                 ).textSelection(.enabled)
