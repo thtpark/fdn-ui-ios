@@ -7,6 +7,7 @@
     @Bindable private var session: MobileSession
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var legacySizeClass
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(session: MobileSession) { self.session = session }
 
@@ -14,13 +15,18 @@
       @Bindable var model = session.model
       VStack(spacing: 0) {
         if session.preview {
-          Text("PREVIEW - Fictional data. Nothing is published or executed.")
+          Text("Preview - Fictional data. Changes are not published.")
             .font(.caption.weight(.semibold)).padding(10).frame(maxWidth: .infinity)
             .background(.yellow.opacity(0.15)).accessibilityIdentifier("preview-banner")
         }
         tabs
       }
-      .tint(Color(red: 0.18, green: 0.43, blue: 0.40))
+      .tint(
+        colorScheme == .dark
+          ? Color(red: 0.33, green: 0.78, blue: 0.70)
+          : Color(red: 0.18, green: 0.43, blue: 0.40)
+      )
+      .labeledContentStyle(PhoneValueStyle())
       .sheet(item: $model.editor) { PhoneEditor(session: session, request: $0) }
       .sheet(item: $model.humanHelp) { PhoneHumanHelpSheet(session: session, help: $0) }
       .sheet(item: $model.announcement) { PhoneAnnouncement(session: session, request: $0) }
@@ -146,29 +152,18 @@
     var body: some View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
-          HStack(spacing: 14) {
-            PhoneDiamond()
-            VStack(alignment: .leading, spacing: 5) {
-              Text(model.actor?.name ?? "Your Foundation").font(.largeTitle.bold())
-              Text(session.preview ? "Fictional Founder device" : "Foreground Founder device")
-                .foregroundStyle(.secondary)
-            }
-          }
           PhoneCard {
-            Label(
-              model.connected ? "Foreground runtime connected" : "Not connected",
-              systemImage: model.connected ? "link" : "link.badge.plus"
-            )
-            .font(.headline)
-            Text("This phone does not run providers, claim work or publish desktop worker health.")
-              .foregroundStyle(.secondary)
             if let actor = model.actor {
-              Text(actor.mode == "manual" ? "Manual mode" : "AI mode - viewing only").font(
-                .title3.bold())
-              Text("Mode is shared across this Founder's devices.").font(.footnote).foregroundStyle(
-                .secondary)
+              HStack {
+                Text(actor.name).font(.title2.bold())
+                Spacer()
+                Text(actor.founder ? "Founder" : "Agent").foregroundStyle(.secondary)
+              }
+              LabeledContent("Mode", value: actor.mode == "ai" ? "AI" : "Manual")
             }
-            NavigationLink("Connection and this device", value: MobileDestination.connection)
+            LabeledContent(
+              "Foreground connection", value: model.connected ? "Connected" : "Not connected")
+            NavigationLink("Connection and identity", value: MobileDestination.connection)
             if !model.connected {
               Button(session.busy ? "Connecting..." : "Connect") {
                 Task { await session.connect() }
@@ -180,61 +175,83 @@
           if let error = session.setupError { PhoneError(text: error) }
           if let error = model.watchError { PhoneError(text: error) }
           if model.connected {
-            PhoneCard {
-              Text("Needs your attention").font(.title2.bold())
-              LabeledContent(
-                "Pending messages loaded", value: "\(model.resource(ReadQuery(.inbox)).items.count)"
-              )
-              LabeledContent(
-                "Assigned tasks loaded",
-                value:
-                  "\(model.resource(ReadQuery(.tasks, assignee: model.actor?.id ?? "")).items.count)"
-              )
-              LabeledContent(
-                "Mentions loaded", value: "\(model.resource(ReadQuery(.mentions)).items.count)")
-              Text("Loaded scope, not global totals. Displayed incoming messages are marked read.")
-                .font(.footnote).foregroundStyle(.secondary)
-            }
-            PhoneCard {
-              Text("Write something").font(.title2.bold())
+            PhoneActionRow {
               PhoneAction(
-                title: "Message", symbol: "square.and.pencil", session: session,
+                title: "New message", symbol: "square.and.pencil", session: session,
                 request: .init(.message))
               PhoneAction(
                 title: "Create task", symbol: "plus", session: session, request: .init(.taskCreate))
             }
             PhoneCard {
-              Text("Recent shared work").font(.title2.bold())
-              Text("These records describe the shared agent, not execution on this phone.")
-                .font(.footnote).foregroundStyle(.secondary)
-              ForEach(
-                model.resource(ReadQuery(.tasks, assignee: model.actor?.id ?? "")).items.prefix(3),
-                id: \.id
-              ) { task in
-                if let id = task.id {
-                  NavigationLink(
-                    value: MobileDestination.task(
-                      id, list: ReadQuery(.tasks, assignee: model.actor?.id ?? ""))
-                  ) {
-                    VStack(alignment: .leading, spacing: 6) {
-                      Text(task["title"]?.string ?? "Task").font(.headline)
-                      Text(task["status"]?.string ?? "Unknown state").foregroundStyle(.secondary)
-                    }.frame(minHeight: 44)
+              Text("Attention").font(.title2.bold())
+              summary("Pending messages", query: ReadQuery(.inbox), tab: .inbox)
+              summary(
+                "Assigned tasks",
+                query: ReadQuery(.tasks, assignee: model.actor?.id ?? ""), tab: .tasks)
+              summary("Pending mentions", query: ReadQuery(.mentions), tab: .more)
+            }
+            PhoneCard {
+              Text("Assigned tasks").font(.title2.bold())
+              let query = ReadQuery(.tasks, assignee: model.actor?.id ?? "")
+              PhoneResource(state: model.resource(query)) { _ in
+                if model.resource(query).items.isEmpty {
+                  Text("No assigned tasks loaded.").foregroundStyle(.secondary)
+                }
+                ForEach(model.resource(query).items.prefix(3), id: \.id) { task in
+                  if let id = task.id {
+                    NavigationLink(value: MobileDestination.task(id, list: query)) {
+                      VStack(alignment: .leading, spacing: 6) {
+                        Text(task["title"]?.string ?? id).font(.headline)
+                        Text(model.name(for: task["project_id"]?.string)).font(.subheadline)
+                        Text(task["status"]?.string ?? "Unknown state").font(.caption)
+                          .foregroundStyle(.secondary)
+                      }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
                   }
                 }
               }
             }
             if !model.unresolved.isEmpty {
               PhoneCard {
-                Text("Unresolved actions").font(.headline)
-                Text("Retained proposals must be reconciled exactly, not sent as replacements.")
+                Text("\(model.unresolved.count) unresolved actions").font(.headline)
+                Text("Reconcile the original actions. Do not send replacements.")
                 NavigationLink("Review original actions", value: MobileDestination.proposals)
               }
             }
           }
         }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
-      }.background(Color(.systemGroupedBackground)).navigationTitle("Foundation")
+      }.background(Color(.systemGroupedBackground)).navigationTitle("Home")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func summary(_ title: String, query: ReadQuery, tab: MobileTab) -> some View {
+      Button {
+        session.navigation.paths[tab] = []
+        if query.kind == .tasks {
+          session.navigation.taskMine = true
+          session.navigation.taskSearch = ""
+          session.navigation.taskStatus = ""
+        } else if query.kind == .inbox {
+          model.inboxFolder = "pending"
+          model.inboxUrgent = false
+        }
+        session.navigation.tab = tab
+        if query.kind == .mentions {
+          session.navigation.paths[tab, default: []].append(
+            .records(query, title: "Your mentions"))
+        }
+      } label: {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(title)
+          Spacer()
+          VStack(alignment: .trailing, spacing: 4) {
+            PhoneResource(state: model.resource(query)) { _ in
+              Text("\(model.resource(query).items.count) loaded").foregroundStyle(.secondary)
+            }
+          }
+          Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+        }.frame(minHeight: 44).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityIdentifier("summary-\(query.kind.rawValue)")
     }
   }
 #endif

@@ -20,29 +20,33 @@
             Text("Sent").tag("sent")
           }.pickerStyle(.segmented)
           if model.inboxFolder == "pending" { Toggle("Urgent only", isOn: $model.inboxUrgent) }
-          Text(
-            "One row per thread, anchored by the first message. Displayed incoming messages are marked read."
-          )
-          .font(.footnote).foregroundStyle(.secondary)
-          HStack {
-            TextField("Open retained message by ID", text: $navigation.retainedMessageID)
-              .textInputAutocapitalization(
-                .never
-              ).autocorrectionDisabled()
-            Button("Open") {
-              navigation.paths[navigation.tab, default: []].append(
-                .conversation(
-                  navigation.retainedMessageID.trimmingCharacters(in: .whitespacesAndNewlines),
-                  list: query))
+          DisclosureGroup("Open message by ID") {
+            HStack {
+              TextField("Message ID", text: $navigation.retainedMessageID)
+                .textInputAutocapitalization(
+                  .never
+                ).autocorrectionDisabled().accessibilityLabel("Message ID")
+              Button("Open") {
+                navigation.paths[navigation.tab, default: []].append(
+                  .conversation(
+                    navigation.retainedMessageID.trimmingCharacters(in: .whitespacesAndNewlines),
+                    list: query))
+              }
+              .disabled(
+                navigation.retainedMessageID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              )
             }
-            .disabled(
-              navigation.retainedMessageID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
         }
         Section(
-          "\(model.conversations(query).count) conversations / \(model.resource(query).items.count) matching messages loaded"
+          model.resource(query).value == nil
+            ? "Conversations"
+            : "\(model.conversations(query).count) conversations / \(model.resource(query).items.count) matching messages loaded"
         ) {
           PhoneResource(state: model.resource(query)) { _ in
+            if model.resource(query).items.isEmpty {
+              Text("No messages in this page.").foregroundStyle(.secondary)
+            }
             ForEach(model.conversations(query)) { conversation in
               NavigationLink(value: MobileDestination.conversation(conversation.id, list: query)) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -61,7 +65,10 @@
                     Text(original["body"]?.string ?? "Not supplied").lineLimit(3)
                     PhoneTimestamp(seconds: original["created_at"]?.integer, label: "Started")
                   } else {
-                    Text("Loading original message...").foregroundStyle(.secondary)
+                    Text(
+                      model.resource(ReadQuery(.message, id: conversation.id)).failure == nil
+                        ? "Loading original message..." : "Original message unavailable"
+                    ).foregroundStyle(.secondary)
                   }
                   PhoneTimestamp(
                     seconds: conversation.latest?["created_at"]?.integer, label: "Latest loaded")
@@ -86,7 +93,8 @@
 
     private var compose: some View {
       PhoneAction(
-        title: "New", symbol: "square.and.pencil", session: session, request: .init(.message))
+        title: "New message", symbol: "square.and.pencil", session: session,
+        request: .init(.message))
     }
   }
 
@@ -109,28 +117,34 @@
     var body: some View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 20) {
+          if model.resource(originalQuery).value != nil || model.resource(threadQuery).value != nil
+          {
+            Text("Displayed incoming messages are marked read.").font(.footnote)
+              .foregroundStyle(.secondary)
+          }
           PhoneResource(state: model.resource(originalQuery)) { original in
             PhoneCard {
               Text("Original message").font(.title2.bold())
               PhoneMessage(session: session, message: original)
             }
           }
-          Text("Replies").font(.title2.bold())
-          PhoneResource(state: model.resource(threadQuery)) { _ in
-            ForEach(replies, id: \.id) { message in
-              PhoneCard { PhoneMessage(session: session, message: message) }
+          if model.resource(threadQuery).value != nil || model.resource(threadQuery).failure == nil
+            || model.resource(threadQuery).failure != model.resource(originalQuery).failure
+          {
+            Text("Replies").font(.title2.bold())
+            PhoneResource(state: model.resource(threadQuery)) { _ in
+              if replies.isEmpty { Text("No replies loaded.").foregroundStyle(.secondary) }
+              ForEach(replies, id: \.id) { message in
+                PhoneCard { PhoneMessage(session: session, message: message) }
+              }
+              PhonePager(model: model, query: threadQuery)
             }
-            PhonePager(model: model, query: threadQuery)
           }
-          Text(
-            "Read receipts and dispositions apply to each message, not the conversation. Counts cover loaded records only."
-          )
-          .font(.footnote).foregroundStyle(.secondary)
         }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
       }.background(Color(.systemGroupedBackground)).navigationTitle(
-        model.name(
-          for: MessageConversation.otherParty(
-            model.resource(originalQuery).value ?? selected, actorID: model.actor?.id))
+        MessageConversation.otherParty(
+          model.resource(originalQuery).value ?? selected, actorID: model.actor?.id
+        ).map { model.name(for: $0) } ?? "Conversation"
       )
       .navigationBarTitleDisplayMode(.inline)
     }
@@ -169,7 +183,7 @@
               title: "Mark read", symbol: "eye", session: session,
               request: .init(.messageRead, target: id, basis: message))
             PhoneAction(
-              title: "Handled / defer", symbol: "checkmark.circle", session: session,
+              title: "Handle / defer", symbol: "checkmark.circle", session: session,
               request: .init(.messageReceipt, target: id, basis: message))
             if message["request"] != nil {
               PhoneAction(
@@ -177,7 +191,7 @@
                 session: session, request: .init(.requestReport, target: id, basis: message))
             }
           }
-          Toggle("Inspect reply diagnosis", isOn: $diagnosis)
+          Toggle("Response details", isOn: $diagnosis)
             .onChange(of: diagnosis) { _, value in
               if value { Task { await model.load(ReadQuery(.messageDiagnostics, id: id)) } }
             }
@@ -187,12 +201,11 @@
             }
           }
         }
-        Text(
-          message["response_requested"]?.boolean == true
-            ? "An AI response was requested; this does not prove execution."
-            : "No automatic AI response requested."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
+        LabeledContent(
+          "Response",
+          value: message["response_requested"]?.boolean.map { $0 ? "Requested" : "Not requested" }
+            ?? "Not supplied"
+        ).font(.footnote).foregroundStyle(.secondary)
         PhoneRecord(value: message, title: "Message, reply and request metadata")
       }
     }

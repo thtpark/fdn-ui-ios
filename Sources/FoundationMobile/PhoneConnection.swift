@@ -31,12 +31,9 @@
           Section { PhoneError(text: error).accessibilityIdentifier("setup-error") }
         }
         Section("This foreground device") {
-          Text(
-            session.preview
-              ? "Preview only - no identity or network is used."
-              : "This app embeds the CLI and limited service host. It does not use a Mac relay or borrow another device's keys."
-          )
-          .font(.callout)
+          if session.preview {
+            Text("Preview only; no identity or network connection.").font(.callout)
+          }
           if let actor = session.model.actor {
             Text("Connected actor: \(session.model.name(for: actor.id))")
           }
@@ -81,12 +78,9 @@
         if let status = session.runtimeStatus {
           Section { PhoneRecord(value: status, title: "Actual local foreground state") }
         }
-        Section("Platform boundary") {
+        Section("While inactive") {
           Text(
             "Connections close while inactive or backgrounded. Drafts and exact unresolved proposals are retained; no inference, native control or uncertain write is automatically retried."
-          )
-          Text(
-            "Physical-device enrollment, signing and production qualification remain separate from this development app."
           )
         }
       }.navigationTitle("Connection").navigationBarTitleDisplayMode(.inline)

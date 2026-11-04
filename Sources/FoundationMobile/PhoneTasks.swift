@@ -28,12 +28,16 @@
             ) {
               Text($0).tag($0)
             }
-          }
+          }.accessibilityIdentifier("task-status-filter")
           PhoneAction(
             title: "Create task", symbol: "plus", session: session, request: .init(.taskCreate))
         }
-        Section("\(model.resource(query).items.count) tasks loaded") {
+        Section {
           PhoneResource(state: model.resource(query)) { _ in
+            if tasks.isEmpty {
+              Text("No matching loaded tasks.").foregroundStyle(.secondary)
+                .accessibilityIdentifier("tasks-empty")
+            }
             ForEach(tasks, id: \.id) { task in
               if let id = task.id {
                 NavigationLink(value: MobileDestination.task(id, list: query)) {
@@ -43,15 +47,24 @@
                     Text(task["status"]?.string ?? "Unknown state").font(.caption).foregroundStyle(
                       .secondary)
                     if task["status"]?.string == "completed" {
-                      Text("Awaiting independent verification").font(.caption).foregroundStyle(
-                        .blue)
+                      Text(
+                        task["policy"]?["independent_verification"]?.boolean == true
+                          ? "Awaiting independent verification" : "Awaiting verification"
+                      ).font(.caption).foregroundStyle(.secondary)
                     }
                   }.padding(.vertical, 8)
-                }
+                }.accessibilityIdentifier("task-row-\(id)")
               }
             }
             PhonePager(model: model, query: query)
           }
+        } header: {
+          Text(
+            model.resource(query).value == nil
+              ? "Tasks"
+              : navigation.taskSearch.isEmpty
+                ? "\(model.resource(query).items.count) tasks loaded"
+                : "\(tasks.count) of \(model.resource(query).items.count) loaded tasks")
         }
       }.navigationTitle("Tasks").searchable(
         text: $navigation.taskSearch, prompt: "Filter loaded tasks")
@@ -78,17 +91,10 @@
               "\(model.name(for: task["project_id"]?.string)) / \(model.name(for: task["assignee_id"]?.string))"
             )
             .foregroundStyle(.secondary)
-            Text(task["status"]?.string ?? "Unknown state").font(.headline)
-            if task["status"]?.string == "completed" {
-              Text("Completed; awaiting independent verification.").foregroundStyle(.blue)
-            }
             Text(
               "Spec \(task["spec_generation"]?.display ?? "?") / Result \(task["result_generation"]?.display ?? "?") / Revision \(task["revision"]?.display ?? "?")"
             )
             .font(.caption).foregroundStyle(.secondary)
-            Picker("Task section", selection: $navigation[section: id]) {
-              ForEach(MobileTaskSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.menu).accessibilityIdentifier("task-section")
             switch section {
             case .overview:
               PhoneCard {
@@ -143,26 +149,37 @@
             case .technical: PhoneCard { PhoneRecord(value: task) }
             }
             PhoneCard {
-              Text("Explicit task decisions").font(.headline)
-              Text(
-                "These actions retain the server's authority, revision and independent-verifier checks. They do not execute work on this phone."
-              )
-              .font(.footnote).foregroundStyle(.secondary)
-              ForEach(
-                [
-                  EditorKind.taskAssign, .taskProvider, .taskStatus, .taskApprove, .taskVerify,
-                  .taskStop, .taskWithdraw, .taskArchive,
-                ], id: \.rawValue
-              ) { kind in
-                PhoneAction(
-                  title: kind.title, symbol: "checkmark.circle", session: session,
-                  request: .init(kind, target: id, basis: task))
+              DisclosureGroup("More actions") {
+                ForEach(
+                  [
+                    EditorKind.taskAssign, .taskProvider, .taskStatus, .taskApprove, .taskVerify,
+                    .taskStop, .taskWithdraw, .taskArchive,
+                  ], id: \.rawValue
+                ) { kind in
+                  Button {
+                    model.editor = .init(kind, target: id, basis: task)
+                  } label: {
+                    Text(kind.title).frame(minHeight: 44)
+                  }.disabled(!session.manualAvailable)
+                }
               }
             }
           }
         }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
       }.background(Color(.systemGroupedBackground))
         .navigationTitle("Task").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .primaryAction) {
+            Menu {
+              Picker("Task section", selection: $navigation[section: id]) {
+                ForEach(MobileTaskSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+              }
+            } label: {
+              Label(section.rawValue, systemImage: "chevron.down")
+            }.accessibilityLabel("Task section, \(section.rawValue)")
+              .accessibilityIdentifier("task-section")
+          }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
           if let task = model.resource(query).value { TaskStatusBanner(task: task) }
         }
@@ -183,10 +200,12 @@
 
     @ViewBuilder private var actions: some View {
       if let task = session.model.resource(ReadQuery(.task, id: taskID)).value {
+        let worklog = session.navigation.taskSections[taskID] == .worklogs
         PhoneActionRow {
           PhoneAction(
-            title: "Comment", symbol: "bubble.left", session: session,
-            request: .init(.comment, target: taskID, basis: task))
+            title: worklog ? "Add worklog" : "Comment",
+            symbol: worklog ? "text.alignleft" : "bubble.left", session: session,
+            request: .init(worklog ? .worklog : .comment, target: taskID, basis: task))
           PhoneAction(
             title: "Edit details", symbol: "pencil", session: session,
             request: .init(.taskEdit, target: taskID, basis: task))
@@ -205,22 +224,28 @@
     var body: some View {
       let discussion = model.discussion(taskID)
       LazyVStack(alignment: .leading, spacing: 18) {
-        PhoneAction(
-          title: worklogs ? "Add worklog" : "Start a thread",
-          symbol: worklogs ? "text.alignleft" : "plus.bubble",
-          session: session,
-          request: .init(worklogs ? .worklog : .comment, target: taskID, basis: task))
+        if !worklogs {
+          PhoneAction(
+            title: "Start a thread", symbol: "plus.bubble", session: session,
+            request: .init(.comment, target: taskID, basis: task))
+        }
         PhoneResource(state: model.resource(query)) { _ in
           ForEach(discussion.issues, id: \.self) { PhoneError(text: $0) }
           if worklogs {
             Text("\(discussion.worklogs.count) worklogs loaded").font(.caption).foregroundStyle(
               .secondary)
+            if discussion.worklogs.isEmpty {
+              Text("No worklogs loaded.").foregroundStyle(.secondary)
+            }
             ForEach(discussion.worklogs, id: \.id) { entry in
               PhoneCard { PhoneEntry(session: session, taskID: taskID, entry: entry) }
             }
           } else {
             Text("\(discussion.threads.count) comment threads loaded").font(.caption)
               .foregroundStyle(.secondary)
+            if discussion.threads.isEmpty {
+              Text("No comment threads loaded.").foregroundStyle(.secondary)
+            }
             ForEach(discussion.contextIDs, id: \.self) { id in
               if let failure = model.resource(ReadQuery(.entry, id: id)).failure {
                 PhoneError(text: failure)
@@ -254,10 +279,6 @@
             }
           }
           PhonePager(model: model, query: query)
-          Text(
-            "Comments and worklogs share CLI pages but stay in separate views. Counts describe loaded records."
-          )
-          .font(.footnote).foregroundStyle(.secondary)
         }
       }.accessibilityIdentifier(worklogs ? "task-worklogs" : "task-comments")
         .task(id: worklogs ? nil : model.resource(query).capturedAt) {

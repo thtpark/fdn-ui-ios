@@ -14,6 +14,7 @@
     @State private var restored = false
     @State private var saving = false
     @State private var confirmCancel = false
+    @State private var confirmClear = false
     @State private var failure: String?
     @State private var autosave: Task<Void, Never>?
     private var model: AppModel { session.model }
@@ -47,9 +48,7 @@
           }
           if let revision = request.basis?["revision"]?.integer {
             Section {
-              Text(
-                "Reviewed revision \(revision). Current authority and revisions are checked again before sending."
-              ).font(.footnote)
+              Text("Based on revision \(revision)").font(.footnote)
             }
           }
           fields
@@ -57,7 +56,7 @@
             .message, .reply, .taskCreate, .taskEdit, .comment, .commentEdit, .worklog,
             .publicationCreate, .publicationEdit,
           ].contains(request.kind) {
-            Section("Attachments") {
+            Section {
               AttachmentPicker(
                 model: model, teamOnly: ![.message, .reply].contains(request.kind),
                 selection: Binding(
@@ -67,20 +66,26 @@
             }
           }
           if needsReason {
-            Section("Intentional change reason") {
-              TextEditor(text: $draft.reason).frame(minHeight: 90)
+            Section("Change reason") {
+              TextEditor(text: $draft.reason).frame(minHeight: 90).accessibilityLabel(
+                "Change reason")
             }
           }
-          if [.taskEdit, .taskApprove, .taskVerify].contains(request.kind) {
+          if request.kind == .taskEdit {
             Section {
               Text(
-                "Execution-affecting edits can invalidate approval. Completion is not independent acceptance."
+                "Execution-affecting edits invalidate prior approval."
               ).font(.footnote).foregroundStyle(.secondary)
             }
           }
         }.disabled(!loaded || saving)
           .navigationTitle(request.kind.title).navigationBarTitleDisplayMode(.inline)
           .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+              Button("Cancel", action: cancel).disabled(saving)
+                .accessibilityIdentifier("editor-keyboard-cancel")
+              Spacer()
+            }
             if #available(iOS 27, *) {
               ToolbarItem(placement: .cancellationAction) { cancelButton }
                 .visibilityPriority(.high)
@@ -92,14 +97,22 @@
           }
       }
       .interactiveDismissDisabled(dirty || saving || !loaded)
-      .confirmationDialog(
-        "Unpublished changes", isPresented: $confirmCancel, titleVisibility: .visible
-      ) {
+      .alert("Unpublished changes", isPresented: $confirmCancel) {
         Button("Discard changes", role: .destructive) { Task { await discard() } }
         Button("Keep draft and close") { Task { await keepAndClose() } }
-        Button("Keep editing") { confirmCancel = false }
+        Button("Keep editing", role: .cancel) { confirmCancel = false }
       } message: {
         Text("Discard removes only the text draft, never an unresolved dispatched proposal.")
+      }
+      .alert("Clear shared notes?", isPresented: $confirmClear) {
+        Button("Clear notes", role: .destructive) {
+          draft.body = ""
+          Task { await publish() }
+        }
+        Button("Keep editing", role: .cancel) { confirmClear = false }
+          .accessibilityIdentifier("clear-notes-cancel")
+      } message: {
+        Text("Publishes an empty document at the reviewed revision.")
       }
       .task { await restore() }
       .onChange(of: draft) { _, _ in
@@ -122,11 +135,18 @@
 
     private var cancelButton: some View {
       Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).disabled(saving)
+        .accessibilityIdentifier("editor-cancel")
     }
 
     private var publishButton: some View {
-      Button(saving ? "Sending..." : "Publish") { Task { await publish() } }
-        .disabled(!loaded || saving || !canPublish).accessibilityIdentifier("editor-publish")
+      Button(saving ? "Sending..." : request.kind.submitTitle) {
+        if request.kind == .note && draft.body.isEmpty {
+          confirmClear = true
+        } else {
+          Task { await publish() }
+        }
+      }
+      .disabled(!loaded || saving || !canPublish).accessibilityIdentifier("editor-publish")
     }
 
     private var needsReason: Bool {
@@ -140,17 +160,21 @@
     @ViewBuilder private var fields: some View {
       switch request.kind {
       case .message, .reply:
-        Section("Private direct message") {
+        Section("Private message") {
           Picker("Recipient", selection: $draft.recipient) {
             Text("Choose").tag("")
             ForEach(model.agents, id: \.id) { Text($0["name"]?.string ?? "Agent").tag($0.id ?? "") }
           }.disabled(request.kind == .reply)
-          TextEditor(text: $draft.body).frame(minHeight: 220).accessibilityIdentifier("editor-body")
+          TextEditor(text: $draft.body).frame(minHeight: 220).accessibilityLabel("Message")
+            .accessibilityIdentifier("editor-body")
           Toggle("Urgent", isOn: $draft.urgent)
           Toggle("Request a response", isOn: $draft.responseRequested)
-          Text(
-            "A response is requested by default. In AI mode, the recipient's AI replies under its authentication, work-slot and safety gates. In manual mode, a human replies. Turn this off when no response is needed. It is not approval."
-          ).font(.footnote)
+          if let recipient = model.agents.first(where: { $0.id == draft.recipient }) {
+            LabeledContent("Recipient mode", value: recipient["mode"]?.string ?? "Unknown")
+              .font(.footnote)
+          }
+          Text("\(draft.body.utf8.count) / 32,768 UTF-8 bytes").font(.caption)
+            .foregroundStyle(.secondary)
         }
       case .taskCreate, .taskEdit:
         Section("Task details") {
@@ -164,24 +188,44 @@
             }
           }
           Text("Instructions").font(.headline)
-          TextEditor(text: $draft.description).frame(minHeight: 160)
+          TextEditor(text: $draft.description).frame(minHeight: 160).accessibilityLabel(
+            "Instructions")
           Text("Acceptance criteria").font(.headline)
           TextEditor(text: $draft.criteria).frame(minHeight: 140)
-          Stepper("Priority: \(draft.priority)", value: $draft.priority, in: 0...5)
-          Stepper("Importance: \(draft.importance)", value: $draft.importance, in: 0...5)
+            .accessibilityLabel("Acceptance criteria")
+          Stepper("Priority: \(draft.priority)", value: $draft.priority, in: 1...4)
+          Stepper("Importance: \(draft.importance)", value: $draft.importance, in: 1...3)
         }
       case .comment, .commentEdit, .worklog, .note:
-        Section(request.kind == .worklog ? "Intentional checkpoint" : "Content") {
-          TextEditor(text: $draft.body).frame(minHeight: 300).accessibilityIdentifier("editor-body")
-          Text("\(draft.body.utf8.count) UTF-8 bytes").font(.caption).foregroundStyle(.secondary)
+        Section(
+          request.kind == .worklog ? "Worklog" : request.kind == .note ? "Content" : "Comment"
+        ) {
+          if request.kind == .note {
+            Text("Shared with the team").font(.footnote).foregroundStyle(.secondary)
+            Button("Clear notes", role: .destructive) { confirmClear = true }
+              .disabled(!canPublish).accessibilityIdentifier("clear-shared-notes")
+          }
+          TextEditor(text: $draft.body).frame(minHeight: 300).accessibilityLabel(
+            request.kind == .worklog ? "Worklog" : request.kind == .note ? "Content" : "Comment"
+          ).accessibilityIdentifier("editor-body")
+          if request.kind == .note {
+            Text(
+              "\(draft.body.utf8.count) / 65,536 UTF-8 bytes. Empty content clears the document."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            Text("New AI calls use these notes; running calls keep their original context.")
+              .font(.footnote)
+          } else {
+            Text("\(draft.body.utf8.count) UTF-8 bytes").font(.caption).foregroundStyle(.secondary)
+          }
           if request.kind == .comment {
             Text(
-              "Mentions use @{Name} or the exact stable agent ID; a mention is not assignment or approval."
+              "Mentions: @{Name} or @{AGENT_ID}."
             ).font(.footnote)
           }
         }
       case .publicationCreate, .publicationEdit:
-        Section("Explicit team publication") {
+        Section("Shared with the team") {
           TextField("Title", text: $draft.title)
           if request.kind == .publicationCreate {
             Picker(
@@ -194,7 +238,7 @@
               }
             }
             Picker(
-              "Metadata scope (not read privacy)",
+              "Scope (team-readable)",
               selection: Binding(
                 get: { draft.publicationScope ?? "company" },
                 set: {
@@ -219,7 +263,9 @@
               }
             }
           }
-          TextEditor(text: $draft.body).frame(minHeight: 250)
+          Text("Content").font(.headline)
+          TextEditor(text: $draft.body).frame(minHeight: 250).accessibilityLabel("Content")
+            .accessibilityIdentifier("editor-body")
           if draft.publicationScope == "project",
             request.kind == .publicationCreate
               || request.basis?["created_by"]?.string == model.actor?.id
@@ -229,16 +275,20 @@
               isOn: Binding(
                 get: { draft.allowProjectEdits ?? false }, set: { draft.allowProjectEdits = $0 }))
           }
-          if request.kind == .publicationEdit { Toggle("Archived", isOn: $draft.archived) }
-          Text(
-            "All contents and versions are team-readable. Shared skills are not automatically installed; local knowledge remains private and independent."
-          )
-          .font(.footnote)
+          if request.kind == .publicationEdit {
+            Toggle("Archived (versions remain shared)", isOn: $draft.archived)
+          }
+          Text("All versions remain team-readable.").font(.footnote)
+          if draft.publicationKind == "skill" {
+            Text("Skills are not installed automatically.").font(.footnote)
+          }
         }
       case .projectCreate, .projectEdit:
         Section("Project") {
           TextField("Name", text: $draft.title)
-          TextEditor(text: $draft.description).frame(minHeight: 220)
+          Text("Description").font(.headline)
+          TextEditor(text: $draft.description).frame(minHeight: 220).accessibilityLabel(
+            "Description")
         }
       case .taskAssign:
         Section("Assignee") {
@@ -248,10 +298,9 @@
           }
         }
       case .taskProvider:
-        Section("Shared task provider selection") {
+        Section("Provider") {
           TextField("Provider", text: $draft.provider)
           TextField("Model", text: $draft.model)
-          Text("Selecting a provider does not install or run one on this phone.").font(.footnote)
         }
       case .taskStatus:
         Section("Ordinary status") {
@@ -262,17 +311,30 @@
           }
         }
       case .taskVerify:
-        Section("Exact independent decision") {
+        Section("Review result") {
+          LabeledContent("Specification", value: request.basis?["spec_generation"]?.display ?? "?")
+          LabeledContent("Result", value: request.basis?["result_generation"]?.display ?? "?")
           Picker("Decision", selection: $draft.choice) {
             Text("Accept").tag("accept")
             Text("Rework").tag("rework")
           }
           Text(
-            "Review the exact current specification and result. This phone does not execute verification work."
+            "Review the current specification and result before accepting or requesting rework."
           ).font(.footnote)
         }
-      case .taskApprove, .taskStop, .taskWithdraw, .taskArchive, .messageRead:
-        Section { Text(request.kind.title).font(.headline) }
+      case .taskApprove:
+        Section("Specification") {
+          LabeledContent("Generation", value: request.basis?["spec_generation"]?.display ?? "?")
+          Text("Approves only the reviewed specification; edits can invalidate approval.")
+        }
+      case .taskStop:
+        Section { Text("Requests a stop; running work may not yet be stopped.") }
+      case .taskWithdraw:
+        Section { Text("Withdraws current decisions and requests a stop for active work.") }
+      case .taskArchive:
+        Section { Text("Only stopped tasks with a terminal outcome can be archived.") }
+      case .messageRead:
+        Section { Text("Marks this message read without marking it handled.") }
       case .mode:
         Section("Agent-wide mode") {
           Picker("Mode", selection: $draft.choice) {
@@ -280,7 +342,7 @@
             Text("AI").tag("ai")
           }
           Text(
-            "This changes the shared actor's mode across its devices. A pause is not proof that existing work stopped."
+            "Applies to all of this agent's devices. Pausing does not confirm work has stopped; resuming permits already-approved AI work."
           ).font(.footnote)
         }
       case .messageReceipt, .mention:
@@ -297,10 +359,15 @@
               ["deferred", "blocked", "accepted", "completed", "failed", "refused"], id: \.self
             ) { Text($0).tag($0) }
           }
-          TextEditor(text: $draft.body).frame(minHeight: 120)
+          Text("Update").font(.headline)
+          TextEditor(text: $draft.body).frame(minHeight: 120).accessibilityLabel("Update")
         }
       case .status:
-        Section("Public status") { TextField("One-line status", text: $draft.body) }
+        Section("Public status") {
+          TextField("One-line status", text: $draft.body)
+          Text("\(draft.body.unicodeScalars.count) / 160 characters").font(.caption)
+            .foregroundStyle(.secondary)
+        }
       case .knowledge:
         Section("Private to this iPhone") {
           TextField("Name", text: $draft.name)
@@ -309,15 +376,16 @@
             Text("Skill").tag("skill")
             Text("Knowledge").tag("knowledge")
           }
-          TextEditor(text: $draft.body).frame(minHeight: 250)
-          Toggle("Selected", isOn: $draft.selected)
+          Text("Content").font(.headline)
+          TextEditor(text: $draft.body).frame(minHeight: 250).accessibilityLabel("Content")
+          Toggle("Include in prompt context", isOn: $draft.selected)
           Toggle("Archived", isOn: $draft.archived)
         }
       case .signInRequest:
         Section {
           PhoneError(
             text:
-              "Fresh sign-in requests and protected terminal/VNC clients are available in the macOS app, not this foreground phone runtime."
+              "Request a fresh sign-in check from the macOS app. Existing help requests can be opened from Inbox."
           )
         }
       case .preferences, .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:

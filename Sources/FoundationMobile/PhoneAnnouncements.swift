@@ -16,7 +16,7 @@
       NavigationStack {
         Form {
           if let failure = composer.failure { Section { PhoneError(text: failure) } }
-          Section("Announcement") {
+          Section {
             Picker("Purpose", selection: $composer.draft.kind) {
               Text("Action request").tag("request")
               Text("Informational notice").tag("notice")
@@ -24,7 +24,9 @@
             }
             Button("Use upgrade request template") { composer.draft.useUpgradeRequest() }
             TextField("Title", text: $composer.draft.title)
-            TextEditor(text: $composer.draft.body).frame(minHeight: 200)
+            Text("Message").font(.headline)
+            TextEditor(text: $composer.draft.body).frame(minHeight: 200).accessibilityLabel(
+              "Message")
             AttachmentPicker(
               model: session.model, teamOnly: false,
               selection: Binding(
@@ -86,21 +88,18 @@
     let agentID: String
     private var query: ReadQuery { ReadQuery(.environment, id: agentID) }
     var body: some View {
-      Section("System & Foundation software") {
+      Section("Computer & software") {
         Button("Refresh reported data") { Task { await session.model.load(query) } }
         PhoneResource(state: session.model.resource(query)) { report in
           if report["computers"]?.array?.isEmpty == true {
-            Text(
-              "No current computer report is available. A compatible worker must report its environment; missing data is not health proof."
-            )
-            .foregroundStyle(.secondary)
+            Text("No computer report available.").foregroundStyle(.secondary)
           }
           ForEach(report["computers"]?.array ?? [], id: \.self) { computer in
             VStack(alignment: .leading, spacing: 12) {
               Text(computer["device_name"]?.string ?? "Enrolled computer").font(.headline)
               Text(
-                computer["stale"]?.boolean == true
-                  ? "Stale report" : "Reported computer environment"
+                computer["stale"]?.boolean.map { $0 ? "Stale report" : "Reported" }
+                  ?? "Freshness unknown"
               )
               .foregroundStyle(.secondary)
               if let received = computer["received_at"]?.integer {

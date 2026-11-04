@@ -5,10 +5,9 @@
   struct PhoneCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-      VStack(alignment: .leading, spacing: 16) { content }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
-        .background(.background, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.quaternary))
+      VStack(alignment: .leading, spacing: 14) { content }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+        .background(.background, in: RoundedRectangle(cornerRadius: 14))
     }
   }
 
@@ -19,6 +18,22 @@
       ViewThatFits(in: .horizontal) {
         if !typeSize.isAccessibilitySize { HStack { content } }
         VStack(alignment: .leading) { content }
+      }
+    }
+  }
+
+  struct PhoneValueStyle: LabeledContentStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+      if typeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 4) {
+          configuration.label.foregroundStyle(.secondary)
+          configuration.content
+        }.frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityElement(children: .combine)
+      } else {
+        LabeledContent(configuration).labeledContentStyle(.automatic)
       }
     }
   }
@@ -41,7 +56,12 @@
     let state: ResourceState
     @ViewBuilder let content: (JSONValue) -> Content
     var body: some View {
-      if let failure = state.failure { PhoneError(text: failure) }
+      if let failure = state.failure {
+        PhoneError(text: failure)
+        if state.value != nil {
+          Text("Showing saved data.").font(.caption).foregroundStyle(.secondary)
+        }
+      }
       if state.loading { ProgressView("Loading").frame(maxWidth: .infinity) }
       ForEach(state.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
       if let value = state.value {
@@ -78,7 +98,7 @@
 
   struct PhoneRecord: View {
     let value: JSONValue
-    var title = "Complete record"
+    var title = "Technical details"
     var body: some View {
       DisclosureGroup(title) {
         Text(value.display).font(.system(.caption, design: .monospaced))
@@ -103,9 +123,9 @@
       Button {
         session.model.editor = request
       } label: {
-        Label(title, systemImage: symbol)
+        Label(title, systemImage: symbol).frame(minWidth: 44, minHeight: 44)
       }
-      .buttonStyle(.bordered).disabled(!allowed).frame(minHeight: 44)
+      .buttonStyle(.bordered).disabled(!allowed)
     }
   }
 
@@ -124,15 +144,4 @@
     }
   }
 
-  struct PhoneDiamond: View {
-    var body: some View {
-      VStack(spacing: 5) {
-        UnevenRoundedRectangle(
-          topLeadingRadius: 2, bottomLeadingRadius: 2, bottomTrailingRadius: 2, topTrailingRadius: 2
-        )
-        .fill(Color.accentColor.gradient).frame(width: 23, height: 23).rotationEffect(.degrees(45))
-        Ellipse().fill(.tint.opacity(0.18)).frame(width: 30, height: 5)
-      }.frame(width: 36, height: 42).accessibilityHidden(true)
-    }
-  }
 #endif

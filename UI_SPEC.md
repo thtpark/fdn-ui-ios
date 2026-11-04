@@ -8,9 +8,12 @@ See the [six-screen visual draft](designs/screens.svg) and
 
 ## 1. Experience
 
-Use the same spacious visual hierarchy as macOS, adapted to touch:
-large section headings, generously padded cards, readable content and obvious
-manual inputs. A small screen must not mean a reduced-information app.
+Use system typography, touch-sized controls and the same clear nouns and action
+labels as macOS. Group related values without a border around every group.
+Subtitles, introductions and helper text are optional: retain a sentence only
+when it prevents a specific mistake. Keep privacy, destructive consequences and
+recovery instructions at the relevant action; optional education belongs in help.
+A small screen must not mean a reduced-information app.
 
 Summaries open full details, technical information and histories. Long documents
 scroll/reflow; do not replace instructions with abbreviated summaries. Human
@@ -51,18 +54,27 @@ The visible destination alone selects entity subscriptions.
 
 Visual hierarchy:
 
-1. Header: Foundation, Founder name, this phone's device binding.
-2. Explicit **Foreground runtime** / connection / freshness label.
-3. Passive mode card: authoritative Manual or AI and attribution; explicit
+1. Header: Home, with the connected actor's name and actual role.
+2. Explicit **Foreground connection** state and connection/identity link.
+3. Passive mode value: authoritative Manual or AI; explicit
    Founder mode actions stay in agent details, not a global AI button.
-4. Spacious attention cards: loaded pending inbox, assigned task subset, mentions.
-5. Current work card: actual shared-agent observation, source/time, exact task/
-   result state, separate from this phone's local foreground runtime.
-6. Quick actions in manual: Message, Create task, Open notes.
-7. View all status/details link, including blockers and unknown observations.
+4. One attention group: loaded pending inbox, assigned tasks and pending mentions.
+   Each row opens the matching list/filter, not an unrelated retained detail.
+   Unloaded/failed reads show their state, never a made-up zero.
+5. Assigned tasks: real titles, project and state, with an explicit successful
+   empty state. These are shared-agent assignments, not phone execution.
+6. Quick actions in manual: New message and Create task, without an introductory
+   card or heading.
 
 Never imply that this phone ran an observed desktop task or has its own
 independent Founder work slot. Agent mode changes apply to all Founder devices.
+
+Review populated, empty and error screens in the simulator, including narrow
+and accessibility-size layouts. A failed refresh with retained content must say
+that saved data is being shown. Design rationale belongs in review notes.
+Read-only label/value pairs stack at accessibility sizes instead of splitting
+words into cramped columns. Identical failed original-message/thread reads show
+one error without an empty Replies section.
 
 ## 4. Screen B: Tasks
 
@@ -70,7 +82,7 @@ independent Founder work slot. Agent mode changes apply to all Founder devices.
 - "Assigned to me" as a filter, not an assumption that all work is local.
 - Comfortable task cards with exact status, project, assignee, priority.
 - Search says "Filter loaded tasks"; pagination says how many are loaded.
-- New task is visible in manual and locked with explanation in ai.
+- Create task is visible in manual and locked with explanation in ai.
 - Completed has the secondary label "Awaiting verification", not Done.
 
 ## 5. Screen C: Full task detail and manual input
@@ -88,22 +100,31 @@ Sections open complete content:
 - All safe technical fields and timestamps.
 
 Use a pinned bottom action area, not overlapping scrolling text:
-Add comment and Edit details when eligible. More actions exposes typed
+Add comment (or Add worklog in Worklogs) and Edit details when eligible. More actions exposes typed
 assignment/provider/status/readiness/verification forms, never an arbitrary
 status picker with in-progress/completed/done.
 Reserve the bar's space with the native safe-area bar on iOS 26+, with the
 existing inset fallback on older systems. Adapt the actions' axis for available
 width and accessibility text without calculating safe-area offsets.
+Keep the section's primary writing action in the bottom bar so long content
+and landscape/accessibility layouts cannot hide Add worklog.
+The current section opens a compact toolbar menu, outside scrolling content.
 
 Editors:
 
 - A full-screen sheet with Cancel, clear action title, and Publish/Save.
 - Task edit includes full title/instructions/criteria, priority/importance and
   required reason; show the basis revision and approval invalidation warning.
+  Priority is 1-4 and importance is 1-3, matching the shared task contract.
 - Comment editor is a normal multiline input with reply/mention support.
 - Current task/project/result context is reviewed before an approval decision.
 - Keyboard-safe layout, text selection, local draft preservation, and an
   explicit unsent-changes decision on dismissal.
+- Submit labels name the action (Send, Create task, Save changes, Post comment
+  or Publish). Shared notes have an explicit Clear notes action and confirmation;
+  cancelling it leaves the document unchanged. Dirty-draft dismissal uses a
+  native alert so all three recovery choices remain visible with large text.
+  Cancel also remains available in the keyboard toolbar while typing.
 - Mode/authority loss preserves text and locks submission.
 - On iOS 27, Publish stays pinned and Cancel has high toolbar visibility
   priority while resized; older systems retain standard action placements.

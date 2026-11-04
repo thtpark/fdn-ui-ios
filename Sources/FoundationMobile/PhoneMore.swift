@@ -12,7 +12,7 @@
             Button("Live terminal & screen sharing") { sharing = true }
               .disabled(!session.model.connected)
           }
-          NavigationLink("Files & secure transfers", value: MobileDestination.files)
+          NavigationLink("Files & transfers", value: MobileDestination.files)
           NavigationLink("Diaries, skills & ideas", value: MobileDestination.publications)
           if session.model.announcementAuthorityAvailable {
             Button("Announce to all agents") { session.model.announcement = AnnouncementRequest() }
@@ -136,10 +136,6 @@
         PhoneResource(state: session.model.resource(query)) { agent in
           Text(agent["name"]?.string ?? id).font(.title.bold())
           Text("Mode: \(agent["mode"]?.string ?? "Unknown")")
-          Text(
-            "Automation mode is shared across this actor's devices. Pausing is not proof that existing work has stopped."
-          )
-          .font(.footnote).foregroundStyle(.secondary)
           if session.model.actor?.founder == true {
             PhoneAction(
               title: agent["mode"]?.string == "ai" ? "Pause to manual" : "Resume AI",
@@ -152,7 +148,7 @@
               request: .init(.status, target: id, basis: agent))
           }
           NavigationLink(
-            "Saved shared-agent diagnostics",
+            "Saved diagnostics",
             value: MobileDestination.records(
               ReadQuery(.diagnostics, id: id), title: "Saved diagnostics"))
           PhoneRecord(value: agent)
@@ -170,7 +166,11 @@
       List {
         PhoneResource(state: session.model.resource(query)) { project in
           Text(project["name"]?.string ?? id).font(.title.bold())
-          Text(project["description"]?.string ?? "Description not supplied").textSelection(.enabled)
+          if let description = project["description"]?.string,
+            !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          {
+            Text(description).textSelection(.enabled)
+          }
           if session.model.actor?.founder == true
             || project["delegates"]?.array?.contains(.string(session.model.actor?.id ?? "")) == true
           {
@@ -200,10 +200,13 @@
     @State private var failure: String?
     var body: some View {
       List {
-        Text(
-          "Outcome unknown is not failure or success. Reconcile the original proposal; never create a replacement automatically."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
+        if !session.model.unresolved.isEmpty {
+          Text("Reconcile the original actions. Do not send replacements.").font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        if session.model.proposals.isEmpty {
+          Text("No retained actions.").foregroundStyle(.secondary)
+        }
         if let failure { PhoneError(text: failure) }
         ForEach(session.model.proposals) { proposal in
           VStack(alignment: .leading, spacing: 12) {
@@ -280,17 +283,13 @@
         Section("Explicitly unavailable") {
           Text("Background daemon, provider execution/login, shells, Git tools and task claims.")
           Text(
-            "Desktop workspaces, inventory, VNC/terminal viewers, native receivers and host-service control."
+            "Desktop workspaces, inventory, native upgrade receivers and host-service control."
           )
           Text("Always-on inbox delivery, APNs relay and another device's private data.")
         }
         if let runtime = session.runtimeStatus {
           PhoneRecord(value: runtime, title: "Actual local runtime")
         }
-        Text(
-          "A simulator build is not physical-device, production, App Store or live-provider qualification."
-        )
-        .font(.footnote).foregroundStyle(.secondary)
       }.navigationTitle("Runtime capabilities")
     }
   }

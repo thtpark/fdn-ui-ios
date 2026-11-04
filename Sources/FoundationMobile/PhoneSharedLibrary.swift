@@ -31,24 +31,18 @@
               title: "New publication", symbol: "plus", session: session,
               request: .init(.publicationCreate))
           }
-          Text(
-            files
-              ? "Private uploads and exact grants; explicit publication is required for team attachments."
-              : "All publications and versions are team-readable, even when scoped to an agent or project."
-          )
-          .font(.footnote).foregroundStyle(.secondary)
         }
         if let failure { PhoneError(text: failure) }
         if files {
-          Section("Upload deliberately selected content") {
+          Section("Upload") {
             FileUploadPanel(model: model) { _ in Task { await model.load(query, reset: true) } }
           }
           if !model.transferJournals.filter({ !$0.complete }).isEmpty {
-            Section("Retained interrupted transfers") {
+            Section("Interrupted transfers") {
               ForEach(model.transferJournals.filter { !$0.complete }) { journal in
                 Text(journal.declaration["name"]?.string ?? "Transfer")
                 if let failure = journal.failure { PhoneError(text: failure) }
-                Button("Reconcile and resume exact transfer") {
+                Button("Reconcile original transfer") {
                   Task {
                     do { try await model.resumeTransfer(journal) } catch {
                       failure = error.localizedDescription
@@ -60,6 +54,10 @@
           }
         }
         PhoneResource(state: model.resource(query)) { _ in
+          if model.resource(query).items.isEmpty {
+            Text(files ? "No files in this page." : "No publications in this page.")
+              .foregroundStyle(.secondary)
+          }
           PhoneIdentifiedRecords(values: model.resource(query).items, kind: query.kind) { item in
             VStack(alignment: .leading, spacing: 14) {
               Text(item[files ? "name" : "title"]?.string ?? "Record").font(.headline)

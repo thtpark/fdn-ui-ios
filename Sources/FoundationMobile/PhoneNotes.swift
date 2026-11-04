@@ -27,17 +27,18 @@
               }
             }
           }
-          Text(
-            "Shared with the team. Publishing affects future invocations, not a current pinned call or task approval."
-          )
-          .font(.footnote).foregroundStyle(.secondary)
+          Text("Shared with the team").font(.footnote).foregroundStyle(.secondary)
           if scope == "company" || !target.isEmpty {
             PhoneResource(state: model.resource(query)) { note in
               PhoneCard {
+                Text("Revision \(note["revision"]?.display ?? "?")").font(.caption)
                 PhoneTimestamp(seconds: note["updated_at"]?.integer, label: "Updated")
                 Text(model.name(for: note["updated_by"]?.string)).font(.caption).foregroundStyle(
                   .secondary)
-                Text(note["content"]?.string ?? "Content not supplied").textSelection(.enabled)
+                Text(
+                  note["content"]?.string.map { $0.isEmpty ? "No notes yet." : $0 }
+                    ?? "Content not supplied"
+                ).textSelection(.enabled)
                 PhoneAction(
                   title: "Edit shared note", symbol: "pencil", session: session,
                   request: .init(.note, target: note.id ?? "", basis: note))
@@ -48,6 +49,9 @@
                 PhoneRecord(value: note)
               }
             }
+          } else {
+            ContentUnavailableView(
+              scope == "project" ? "Choose a project" : "Choose an agent", systemImage: "note.text")
           }
         }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
       }.background(Color(.systemGroupedBackground)).navigationTitle("Notes")
