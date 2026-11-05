@@ -171,7 +171,9 @@
           PhoneTimestamp(seconds: expiry, label: "Expires")
         }
         if let id = message.id {
-          if ["direct", "request", "request-update"].contains(message["kind"]?.string ?? "") {
+          if MessageConversation.otherParty(message, actorID: model.actor?.id) != nil,
+            ["direct", "request", "request-update"].contains(message["kind"]?.string ?? "")
+          {
             PhoneAction(
               title: "Reply", symbol: "arrowshape.turn.up.left", session: session,
               request: .init(.reply, target: id, basis: message))

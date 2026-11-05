@@ -137,7 +137,19 @@
         PhoneResource(state: session.model.resource(query)) { agent in
           Text(agent["name"]?.string ?? id).font(.title.bold())
           Text("Mode: \(agent["mode"]?.string ?? "Unknown")")
+          LabeledContent(
+            "Default provider",
+            value: agent["preferences"]?["provider"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+              ?? "Worker local default")
+          LabeledContent(
+            "Preferred model",
+            value: agent["preferences"]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+              ?? ((agent["preferences"]?["provider"]?.string ?? "").isEmpty
+                ? "Worker local default" : "Provider-selected"))
           if session.model.actor?.founder == true {
+            PhoneAction(
+              title: "Set provider & model defaults", symbol: "slider.horizontal.3",
+              session: session, request: .init(.preferences, target: id, basis: agent))
             PhoneAction(
               title: agent["mode"]?.string == "ai" ? "Pause to manual" : "Resume AI",
               symbol: "pause.circle",

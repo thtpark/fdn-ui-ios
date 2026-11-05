@@ -63,10 +63,54 @@ struct AdaptiveMobileTests {
     navigation[section: PreviewIDs.task] = section
     let queries = navigation.screen(model: session.model).queries
     #expect(queries.prefix(2) == [list, ReadQuery(.task, id: PreviewIDs.task)])
-    #expect(queries.count == (section.query(taskID: PreviewIDs.task) == nil ? 2 : 3))
+    #expect(
+      queries == [list, ReadQuery(.task, id: PreviewIDs.task)]
+        + section.queries(taskID: PreviewIDs.task))
     navigation.tab = .more
     #expect(navigation.screen(model: session.model).queries.isEmpty)
     #expect(navigation[path: .tasks].count == 1)
+  }
+
+  @Test
+  func taskFiltersIncludeProjectExplicitAssigneeAndArchivedRecords() {
+    let session = MobileSession(preview: true)
+    let navigation = session.navigation
+    navigation.taskMine = false
+    navigation.taskFilters.project = PreviewIDs.project
+    navigation.taskFilters.assignee = PreviewIDs.atlas
+    navigation.taskFilters.archived = true
+    navigation.taskStatus = "completed"
+    #expect(
+      navigation.taskQuery(actorID: PreviewIDs.mira)
+        == ReadQuery(
+          .tasks, project: PreviewIDs.project, assignee: PreviewIDs.atlas,
+          status: "completed", archived: true))
+    navigation.taskMine = true
+    #expect(navigation.taskQuery(actorID: PreviewIDs.mira).assignee == PreviewIDs.mira)
+  }
+
+  @Test
+  func combinedActivityObservesBothSourcesAndFiltersReleaseIrrelevantSources() {
+    let session = MobileSession(preview: true)
+    let navigation = session.navigation
+    let list = ReadQuery(.tasks)
+    navigation.tab = .tasks
+    navigation[path: .tasks] = [.task(PreviewIDs.task, list: list)]
+    navigation[section: PreviewIDs.task] = .activity
+    #expect(
+      navigation.screen(model: session.model).queries == [
+        list, ReadQuery(.task, id: PreviewIDs.task),
+        ReadQuery(.discussion, id: PreviewIDs.task), ReadQuery(.runs, id: PreviewIDs.task),
+      ])
+    navigation[section: PreviewIDs.task] = MobileTaskSection(filter: .runs)
+    #expect(
+      navigation.screen(model: session.model).queries == [
+        list, ReadQuery(.task, id: PreviewIDs.task), ReadQuery(.runs, id: PreviewIDs.task),
+      ])
+    navigation[section: PreviewIDs.task] = MobileTaskSection(filter: .comments)
+    #expect(
+      !navigation.screen(model: session.model).queries.contains(
+        ReadQuery(.runs, id: PreviewIDs.task)))
   }
 
   @Test

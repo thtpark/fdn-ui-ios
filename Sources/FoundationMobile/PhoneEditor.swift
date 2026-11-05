@@ -21,6 +21,9 @@
     private var dirty: Bool { draft != original || restored }
     private var canPublish: Bool {
       guard request.kind != .signInRequest else { return false }
+      guard ![.message, .reply].contains(request.kind) || draft.recipient != model.actor?.id else {
+        return false
+      }
       return session.manualAvailable
         || (session.foreground && request.kind == .messageRead && model.messageReadAvailable)
         || (session.foreground && model.connected && model.actor?.founder == true
@@ -46,7 +49,7 @@
               ).foregroundStyle(.secondary)
             }
           }
-          if let revision = request.basis?["revision"]?.integer {
+          if let revision = request.reviewedRevision {
             Section {
               Text("Based on revision \(revision)").font(.footnote)
             }
@@ -152,7 +155,7 @@
     private var needsReason: Bool {
       [
         .taskEdit, .taskAssign, .taskProvider, .taskStatus, .taskApprove, .taskVerify, .taskStop,
-        .taskWithdraw, .taskArchive, .note, .projectEdit, .mode,
+        .taskWithdraw, .taskArchive, .note, .projectEdit, .mode, .preferences,
         .publicationEdit,
       ].contains(request.kind)
     }
@@ -163,8 +166,14 @@
         Section("Private message") {
           Picker("Recipient", selection: $draft.recipient) {
             Text("Choose").tag("")
-            ForEach(model.agents, id: \.id) { Text($0["name"]?.string ?? "Agent").tag($0.id ?? "") }
+            ForEach(model.messageRecipients, id: \.id) {
+              Text($0["name"]?.string ?? "Agent").tag($0.id ?? "")
+            }
           }.disabled(request.kind == .reply)
+          if draft.recipient == model.actor?.id {
+            Text("Messages to yourself are not allowed. Choose another recipient.")
+              .foregroundStyle(.red)
+          }
           TextEditor(text: $draft.body).frame(minHeight: 220).accessibilityLabel("Message")
             .accessibilityIdentifier("editor-body")
           Toggle("Urgent", isOn: $draft.urgent)
@@ -195,6 +204,9 @@
             .accessibilityLabel("Acceptance criteria")
           Stepper("Priority: \(draft.priority)", value: $draft.priority, in: 1...4)
           Stepper("Importance: \(draft.importance)", value: $draft.importance, in: 1...3)
+          if request.kind == .taskCreate {
+            DisclosureGroup("Preferred provider & model (optional)") { providerFields }
+          }
         }
       case .comment, .commentEdit, .worklog, .note:
         Section(
@@ -296,11 +308,16 @@
             Text("Unassigned").tag("")
             ForEach(model.agents, id: \.id) { Text($0["name"]?.string ?? "Agent").tag($0.id ?? "") }
           }
+          providerFields
         }
       case .taskProvider:
-        Section("Provider") {
-          TextField("Provider", text: $draft.provider)
-          TextField("Model", text: $draft.model)
+        Section("Preferred provider & model") { providerFields }
+      case .preferences:
+        Section("Agent defaults") {
+          Text("Defaults for \(model.name(for: request.target))").font(.headline)
+          providerFields
+          Text("Founder defaults apply to new sessions, not running work.")
+            .font(.footnote).foregroundStyle(.secondary)
         }
       case .taskStatus:
         Section("Ordinary status") {
@@ -388,11 +405,30 @@
               "Request a fresh sign-in check from the macOS app. Existing help requests can be opened from Inbox."
           )
         }
-      case .preferences, .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
+      case .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
         Section {
           PhoneError(
             text: "Desktop workspace/provider controls are unavailable on this foreground phone.")
         }
+
+      }
+    }
+
+    private var providerFields: some View {
+      Group {
+        Picker(
+          "Preferred provider",
+          selection: Binding(get: { draft.provider }, set: { draft.selectProvider($0) })
+        ) {
+          Text(request.kind == .preferences ? "Worker local defaults" : "Inherit agent defaults")
+            .tag("")
+          Text("Codex").tag("codex")
+          Text("Copilot").tag("copilot")
+        }
+        TextField("Preferred model (optional)", text: $draft.model)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+        Text("Task preferences override agent defaults. Unavailable models use provider selection.")
+          .font(.footnote).foregroundStyle(.secondary)
       }
     }
 

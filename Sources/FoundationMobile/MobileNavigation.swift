@@ -33,19 +33,34 @@ enum MobileDestination: Hashable {
 
 enum MobileTaskSection: String, CaseIterable {
   case overview = "Overview"
+  case activity = "Activity"
   case comments = "Comments"
   case worklogs = "Worklogs"
   case runs = "Runs & result"
   case history = "History"
   case technical = "Technical"
 
-  func query(taskID: String) -> ReadQuery? {
+  var activityFilter: TaskActivityFilter {
     switch self {
-    case .comments, .worklogs: ReadQuery(.discussion, id: taskID)
-    case .runs: ReadQuery(.runs, id: taskID)
-    case .history: ReadQuery(.taskHistory, id: taskID)
-    default: nil
+    case .comments: .comments
+    case .worklogs: .worklogs
+    case .runs: .runs
+    default: .all
     }
+  }
+
+  init(filter: TaskActivityFilter) {
+    switch filter {
+    case .all: self = .activity
+    case .comments: self = .comments
+    case .worklogs: self = .worklogs
+    case .runs: self = .runs
+    }
+  }
+
+  func queries(taskID: String) -> [ReadQuery] {
+    activityFilter.queries(taskID: taskID)
+      + (self == .history ? [ReadQuery(.taskHistory, id: taskID)] : [])
   }
 }
 
@@ -58,9 +73,19 @@ struct MobileScreen: Equatable {
 final class MobileNavigation {
   var tab = MobileTab.home
   var paths: [MobileTab: [MobileDestination]] = [:]
-  var taskMine = true
-  var taskSearch = ""
-  var taskStatus = ""
+  var taskFilters = TaskFilters()
+  var taskMine: Bool {
+    get { taskFilters.mine }
+    set { taskFilters.mine = newValue }
+  }
+  var taskSearch: String {
+    get { taskFilters.search }
+    set { taskFilters.search = newValue }
+  }
+  var taskStatus: String {
+    get { taskFilters.status }
+    set { taskFilters.status = newValue }
+  }
   var taskSections: [String: MobileTaskSection] = [:]
   var noteScope = "company"
   var noteTargets: [String: String] = [:]
@@ -82,7 +107,7 @@ final class MobileNavigation {
   }
 
   func taskQuery(actorID: String?) -> ReadQuery {
-    ReadQuery(.tasks, assignee: taskMine ? actorID ?? "" : "", status: taskStatus)
+    taskFilters.query(actorID: actorID)
   }
 
   func inboxQuery(model: AppModel) -> ReadQuery {
@@ -101,9 +126,9 @@ final class MobileNavigation {
     if let destination = paths[tab]?.last {
       switch destination {
       case .task(let id, let list):
-        let extra = (taskSections[id] ?? .overview).query(taskID: id)
+        let extra = (taskSections[id] ?? .overview).queries(taskID: id)
         return MobileScreen(
-          section: .tasks, queries: [list, ReadQuery(.task, id: id)] + (extra.map { [$0] } ?? []))
+          section: .tasks, queries: [list, ReadQuery(.task, id: id)] + extra)
       case .conversation(let id, let list):
         let selected =
           model.resource(ReadQuery(.message, id: id)).value

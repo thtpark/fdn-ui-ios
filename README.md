@@ -4,6 +4,38 @@ A native SwiftUI **foreground Founder-device app**, development version 0.3.4.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
+## Task workspace
+
+Tasks shares its Board/List controls, compact issue rows, project/assignee/status
+toolbar and locally saved named filters with macOS. Backlog, Awaiting Verification
+and Done are distinct lanes; cancelled/won't-do outcomes are separate. Issue keys
+are real backend task IDs. Updated times are shown when supplied, never invented.
+Search, ordering and counts describe loaded records; cursor paging is retained.
+
+Full descriptions and acceptance criteria sit beside a metadata/action inspector
+when space permits. Phones and accessibility layouts use a collapsible inspector.
+Activity merges dated comments, worklogs and runs with source filters, attachments
+and reply context. A compact toolbar menu reaches activity above long content;
+eligible writing actions stay in the bottom safe area. Revisions, generations
+and raw JSON are collapsed disclosures. Existing manual/independent verification
+rules are unchanged, and the board never performs a status mutation.
+This presentation uses existing CLI reads and needs no backend schema upgrade.
+
+## Preferred models and private message recipients
+
+Compatible Foundation 0.3.35 source adds Founder agent-default provider/model
+editing in Agent details and optional higher-priority task preferences. The
+shared editor/policy/proposal implementation preserves independent preference
+revisions and exact replay. Missing models/catalogs delegate session selection
+to the same provider; defaults do not change mode or running sessions.
+
+The phone excludes its own actor from message recipients, rejects self-targeted
+restored drafts, and hides replies on historical self-threads without deleting
+history. Shared Adhoc tasks receive safe meaningful scope/results and automatic
+lifecycle worklogs from the desktop controller/server, not a phone controller.
+These source features require a compatible server/proxy/embedded runtime and
+do not imply a deployed upgrade or physical-device qualification.
+
 ## Architecture and compatibility
 
 Unexpired protected help messages offer a typed terminal/screen-session action.
@@ -16,7 +48,7 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
-The package links Foundation **0.3.31 development source**. Its generated
+The package links Foundation **0.3.35 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
 server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
@@ -198,8 +230,9 @@ drafts/proposals use an isolated temporary preview directory.
 
 - Home: identity, passive agent-wide mode, foreground connectivity, loaded-scope
   attention, shared task observations and manual entry points.
-- Tasks: filters, full instructions/criteria, original-root comment threads,
-  separate Worklogs, runs/results, retained history, policies and technical data.
+- Tasks: Board/List, compact issue metadata, saved filters, full description/
+  criteria, adaptive inspector, combined filtered activity with reply context,
+  runs/results, and retained history/policy/technical disclosures.
 - Inbox: Pending/Received/Sent, distinct conversations with the same agent,
   original-message context across pages, dated replies and per-message actions.
   Displayed incoming bodies automatically acknowledge reading separately from

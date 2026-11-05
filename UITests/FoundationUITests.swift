@@ -21,15 +21,16 @@ final class FoundationUITests: XCTestCase {
     let status = app.descendants(matching: .any)["task-status-filter"].firstMatch
     XCTAssertTrue(status.exists)
     status.tap()
-    app.descendants(matching: .any)["cancelled"].firstMatch.tap()
-    XCTAssertTrue(app.staticTexts["tasks-empty"].waitForExistence(timeout: 10))
+    tapMenuChoice("Cancelled", in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["tasks-empty"].firstMatch.waitForExistence(timeout: 10))
     capture("Tasks - empty filter", app: app)
 
     selectTab("Home", in: app)
     app.buttons["summary-tasks"].tap()
     capture("Tasks - summary destination", app: app)
     XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
-    XCTAssertFalse(app.staticTexts["tasks-empty"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["tasks-empty"].firstMatch.exists)
 
     selectTab("Inbox", in: app)
     app.buttons["Open message by ID"].tap()
@@ -115,6 +116,102 @@ final class FoundationUITests: XCTestCase {
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
+    let hierarchy = XCTAttachment(string: app.debugDescription)
+    hierarchy.name = "\(name) - accessibility"
+    hierarchy.lifetime = .keepAlways
+    add(hierarchy)
+  }
+
+  @MainActor
+  func testTaskBoardListSavedFiltersInspectorAndActivity() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("Tasks", in: app)
+    app.buttons["List"].firstMatch.tap()
+    let task = onboardingTask(in: app)
+    XCTAssertTrue(task.waitForExistence(timeout: 10))
+    XCTAssertTrue(task.label.contains("task_55555555555555555555555555555555"), task.label)
+    XCTAssertTrue(
+      task.label.contains("Updated") || task.label.contains("No update time"), task.label)
+    capture("Tasks - compact issue list", app: app)
+
+    app.buttons["Board"].firstMatch.tap()
+    let board = app.descendants(matching: .any)["task-board"].firstMatch
+    XCTAssertTrue(board.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Backlog"].firstMatch.exists)
+    let verification = app.staticTexts["Awaiting Verification"].firstMatch
+    let done = app.staticTexts["Done"].firstMatch
+    var sawVerification = verification.isHittable
+    for _ in 0..<5 where !done.isHittable {
+      board.swipeLeft()
+      sawVerification = sawVerification || verification.isHittable
+    }
+    XCTAssertTrue(sawVerification)
+    XCTAssertTrue(done.isHittable)
+    capture("Tasks - verification and done lanes", app: app)
+    app.buttons["List"].firstMatch.tap()
+
+    let saved = app.descendants(matching: .any)["task-saved-filters"].firstMatch
+    XCTAssertTrue(saved.isHittable)
+    saved.tap()
+    tapMenuChoice("Save current filter...", in: app)
+    let alert = app.alerts["Save filter"]
+    XCTAssertTrue(alert.waitForExistence(timeout: 5))
+    alert.textFields.firstMatch.typeText("Review queue")
+    alert.buttons["Save"].tap()
+    XCTAssertTrue(saved.wait(for: \.label, toEqual: "Review queue", timeout: 5))
+    app.descendants(matching: .any)["task-status-filter"].firstMatch.tap()
+    tapMenuChoice("Cancelled", in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["tasks-empty"].firstMatch.waitForExistence(timeout: 10))
+    saved.tap()
+    tapMenuChoice("Review queue", in: app)
+    XCTAssertTrue(task.waitForExistence(timeout: 10))
+    capture("Tasks - restored saved filter", app: app)
+
+    task.tap()
+    let inspector = app.buttons["Details & actions"].firstMatch
+    XCTAssertTrue(inspector.waitForExistence(timeout: 10))
+    inspector.tap()
+    XCTAssertTrue(app.staticTexts["Assignee"].firstMatch.exists)
+    capture("Task - expanded inspector", app: app)
+    let section = app.descendants(matching: .any)["task-section"].firstMatch
+    section.tap()
+    tapMenuChoice("Worklogs", in: app)
+    XCTAssertTrue(app.buttons["Add worklog"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.segmentedControls.buttons["Worklogs"].firstMatch.isSelected)
+    capture("Task - worklog activity", app: app)
+    section.tap()
+    tapMenuChoice("Runs", in: app)
+    XCTAssertTrue(section.label.contains("Runs"))
+    capture("Task - run activity", app: app)
+
+    let technical = app.descendants(matching: .any)["task-technical-disclosure"].firstMatch
+    for _ in 0..<8 where !technical.isHittable { app.swipeUp() }
+    XCTAssertTrue(technical.isHittable)
+    technical.tap()
+    XCTAssertTrue(
+      app.staticTexts.matching(
+        NSPredicate(format: "label BEGINSWITH %@", "Specification generation")
+      )
+      .firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Raw JSON"].firstMatch.exists)
+    capture("Task - technical disclosure", app: app)
+  }
+
+  @MainActor
+  private func tapMenuChoice(_ title: String, in app: XCUIApplication) {
+    let choices = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label == %@", title))
+    XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: 5), "Missing menu choice: \(title)")
+    guard let choice = choices.allElementsBoundByIndex.last(where: \.isHittable) else {
+      XCTFail("Menu choice is not reachable: \(title)")
+      return
+    }
+    choice.tap()
   }
 
   @MainActor
@@ -169,17 +266,17 @@ final class FoundationUITests: XCTestCase {
     for _ in 0..<3 where !section.isHittable { app.swipeUp() }
     XCTAssertTrue(section.isHittable)
     section.tap()
-    app.descendants(matching: .any)["Worklogs"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["Add worklog"].waitForExistence(timeout: 10))
+    tapMenuChoice("Worklogs", in: app)
+    XCTAssertTrue(app.buttons["Add worklog"].firstMatch.waitForExistence(timeout: 10))
     let worklogs = XCTAttachment(screenshot: app.screenshot())
     worklogs.name = "Separate worklogs"
     worklogs.lifetime = .keepAlways
     add(worklogs)
     section.tap()
-    app.descendants(matching: .any)["Comments"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["Start a thread"].waitForExistence(timeout: 10))
+    tapMenuChoice("Comments", in: app)
+    XCTAssertTrue(app.buttons["Add comment"].firstMatch.waitForExistence(timeout: 10))
     let comments = XCTAttachment(screenshot: app.screenshot())
-    comments.name = "Original-root comment threads"
+    comments.name = "Comment activity with reply context"
     comments.lifetime = .keepAlways
     add(comments)
     selectTab("Inbox", in: app)
@@ -247,8 +344,8 @@ final class FoundationUITests: XCTestCase {
     for _ in 0..<3 where !section.isHittable { app.swipeUp() }
     XCTAssertTrue(section.isHittable)
     section.tap()
-    app.descendants(matching: .any)["Worklogs"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["Add worklog"].waitForExistence(timeout: 10))
+    tapMenuChoice("Worklogs", in: app)
+    XCTAssertTrue(app.buttons["Add worklog"].firstMatch.waitForExistence(timeout: 10))
     XCUIDevice.shared.orientation = .landscapeLeft
     XCTAssertTrue(section.waitForExistence(timeout: 10))
     XCTAssertTrue(section.label.contains("Worklogs"))
@@ -256,7 +353,7 @@ final class FoundationUITests: XCTestCase {
     expanded.name = "Adaptive task detail after size change"
     expanded.lifetime = .keepAlways
     add(expanded)
-    let addWorklog = app.buttons["Add worklog"]
+    let addWorklog = app.buttons["Add worklog"].firstMatch
     XCTAssertTrue(addWorklog.wait(for: \.isEnabled, toEqual: true, timeout: 10))
     addWorklog.tap()
     let body = app.descendants(matching: .any)["editor-body"].firstMatch

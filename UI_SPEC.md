@@ -87,29 +87,39 @@ one error without an empty Replies section.
 
 ## 4. Screen B: Tasks
 
-- Large title and native filter controls for project/assignee/status/archive.
-- "Assigned to me" as a filter, not an assumption that all work is local.
-- Comfortable task cards with exact status, project, assignee, priority.
-- Search says "Filter loaded tasks"; pagination says how many are loaded.
+- Native Board/List selection and compact project/assignee/status/saved filters.
+- Me is an assignee filter, not an assumption that all work is local. Named
+  filters persist locally per actor; their menu also controls archive inclusion.
+- Compact issue rows show title, real task ID/key, exact state, project,
+  assignee, numeric priority and updated time (or explicit missing-time state).
+- Backlog, To Do, In Progress, Awaiting Verification and Done have separate
+  board lanes. Cancelled/won't-do outcomes and unknown statuses stay separate.
+- Search says "Search loaded tasks"; ordering, counts and pagination describe
+  loaded scope, not a global server search.
 - Create task is visible in manual and locked with explanation in ai.
 - Completed has the secondary label "Awaiting verification", not Done.
 
 ## 5. Screen C: Full task detail and manual input
 
-Show title, exact state, project, assignee and current revision/generations.
-Sections open complete content:
+Show title, real issue key and pinned exact state. Use two columns when space
+permits: description/criteria/result/activity centrally; metadata/actions in an
+inspector. Narrow and accessibility layouts collapse Details & actions.
+Keep complete content reachable:
 
 - Instructions and acceptance criteria.
-- Original-root comment conversations, replies and mentions.
-- Worklogs in their own section, never interleaved with comment rows.
-- Runs/result evidence, execution versus verification and attempts.
-- Readiness, blockers/questions, approvals/policy.
+- One descending-time Activity feed for comments, worklogs and runs, with
+  All activity / Comments / Worklogs / Runs source filters.
+- Replies and mentions retain collapsed earlier-parent context, resolved with
+  `discussion show`; attachments and creator-only comment editing remain.
+- Runs/result evidence and execution/recovery/verification remain distinguishable.
+- Readiness, blockers/questions and approvals/policy in technical disclosure.
 - Workspace reference, provider/model, parent/repetitive/archive/priority data.
-- Latest three retained history snapshots.
-- All safe technical fields and timestamps.
+- Lazily loaded retained history snapshots in Revision history.
+- Generations, revision and redacted raw JSON in Technical details; never put
+  raw generations above the description. Missing timestamps stay explicit.
 
 Use a pinned bottom action area, not overlapping scrolling text:
-Add comment (or Add worklog in Worklogs) and Edit details when eligible. More actions exposes typed
+Add comment (or Add worklog for Worklogs activity) and Edit details when eligible. The inspector exposes typed
 assignment/provider/status/readiness/verification forms, never an arbitrary
 status picker with in-progress/completed/done.
 Reserve the bar's space with the native safe-area bar on iOS 26+, with the
@@ -117,7 +127,8 @@ existing inset fallback on older systems. Adapt the actions' axis for available
 width and accessibility text without calculating safe-area offsets.
 Keep the section's primary writing action in the bottom bar so long content
 and landscape/accessibility layouts cannot hide Add worklog.
-The current section opens a compact toolbar menu, outside scrolling content.
+The activity filter also opens in a compact toolbar menu outside scrolling
+content; choosing it brings the timeline into view without changing task state.
 
 Editors:
 
