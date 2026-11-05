@@ -60,7 +60,7 @@
           }
           PhoneIdentifiedRecords(values: model.resource(query).items, kind: query.kind) { item in
             VStack(alignment: .leading, spacing: 14) {
-              Text(item[files ? "name" : "title"]?.string ?? "Record").font(.headline)
+              EntityText(item[files ? "name" : "title"]?.string ?? "Record").font(.headline)
               if files {
                 SharedFileActions(model: model, file: item)
               } else {

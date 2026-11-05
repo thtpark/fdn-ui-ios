@@ -1,6 +1,6 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.4.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.5.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
@@ -8,8 +8,9 @@ simulators. This is not a production or physical-device qualification claim.
 
 Tasks shares its Board/List controls, compact issue rows, project/assignee/status
 toolbar and locally saved named filters with macOS. Backlog, Awaiting Verification
-and Done are distinct lanes; cancelled/won't-do outcomes are separate. Issue keys
-are real backend task IDs. Updated times are shown when supplied, never invented.
+and Done are distinct lanes; cancelled/won't-do outcomes are separate. Task titles
+identify issues; raw IDs stay in technical details. Updated times are shown when
+supplied, never invented.
 Search, ordering and counts describe loaded records; cursor paging is retained.
 
 Full descriptions and acceptance criteria sit beside a metadata/action inspector
@@ -20,6 +21,25 @@ eligible writing actions stay in the bottom safe area. Revisions, generations
 and raw JSON are collapsed disclosures. Existing manual/independent verification
 rules are unchanged, and the board never performs a status mutation.
 This presentation uses existing CLI reads and needs no backend schema upgrade.
+
+## Named entity links
+
+`@ID` and `@{ID}` display the entity's actual name as an internal link; legacy bare
+IDs in prose also render correctly. Messages/comments/worklogs use their first
+nonempty Markdown block as a title; runs use their summary or kind/attempt.
+Names and content come only from the connected identity's authorized reads.
+Code, structured IDs and technical JSON remain literal.
+
+Strict `foundation://entity/ID` routes open tasks/agents/projects or exact record
+pages for messages, comments, runs, notes, files, devices, approvals and publication
+versions, including records absent from loaded pages. Links push onto the current
+navigation stack so Back preserves the originating screen. Name lookups never
+acknowledge messages; displaying a message retains the existing receipt rules.
+Missing/denied records are explicit, not guessed names or silent empty pages.
+
+The shared parser/rendering and embedded `run` read require compatible Foundation
+**0.3.36 development source** and server/identity proxies. No schema migration,
+provider execution, native upgrade, signing or deployment is implied.
 
 ## Preferred models and private message recipients
 
@@ -48,7 +68,7 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
-The package links Foundation **0.3.35 development source**. Its generated
+The package links Foundation **0.3.36 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
 server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,

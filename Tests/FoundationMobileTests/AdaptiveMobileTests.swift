@@ -8,6 +8,40 @@ import Testing
 @MainActor
 struct AdaptiveMobileTests {
   @Test
+  func namedEntityLinksPushExactRecordsWithoutLosingTheOriginalScreen() throws {
+    let session = MobileSession(preview: true)
+    let navigation = session.navigation
+    let original = MobileDestination.task(PreviewIDs.task, list: ReadQuery(.tasks))
+    navigation.tab = .tasks
+    navigation[path: .tasks] = [original]
+    for prefix in [
+      "message", "comment", "worklog", "run", "file", "publication", "publication_version",
+      "session", "assistance", "device",
+    ] {
+      let reference = try #require(
+        EntityReference(id: "\(prefix)_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+      navigation.openReference(reference)
+      #expect(navigation[path: .tasks].last == .reference(reference))
+      #expect(navigation.screen(model: session.model).queries == [reference.query])
+      #expect(navigation[path: .tasks].first == original)
+      navigation.paths[.tasks]?.removeLast()
+      #expect(navigation[path: .tasks] == [original])
+    }
+    for id in [
+      PreviewIDs.task, PreviewIDs.project, PreviewIDs.atlas, "note_company", "project_adhoc",
+    ] {
+      let reference = try #require(EntityReference(id: id))
+      navigation.openReference(reference)
+      #expect(navigation.screen(model: session.model).queries.contains(reference.query))
+      let count = navigation[path: .tasks].count
+      navigation.openReference(reference)
+      #expect(navigation[path: .tasks].count == count)
+    }
+    #expect(navigation[path: .inbox].isEmpty)
+    #expect(session.model.proposals.isEmpty)
+  }
+
+  @Test
   func agentDetailsObserveComputerReportsWithoutChangingExecutionSlots() {
     let session = MobileSession(preview: true)
     session.navigation.tab = .more

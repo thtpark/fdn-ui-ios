@@ -29,6 +29,7 @@ enum MobileDestination: Hashable {
   case guide(String)
   case capabilities
   case files, publications
+  case reference(EntityReference)
 }
 
 enum MobileTaskSection: String, CaseIterable {
@@ -91,6 +92,19 @@ final class MobileNavigation {
   var noteTargets: [String: String] = [:]
   var retainedMessageID = ""
 
+  func openReference(_ reference: EntityReference) {
+    let destination: MobileDestination
+    switch reference.kind {
+    case .task:
+      destination = .task(reference.id, list: ReadQuery(.tasks, archived: true))
+      taskSections[reference.id] = .overview
+    case .agent: destination = .agent(reference.id)
+    case .project: destination = .project(reference.id)
+    default: destination = .reference(reference)
+    }
+    if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
+  }
+
   subscript(path tab: MobileTab) -> [MobileDestination] {
     get { paths[tab] ?? [] }
     set { paths[tab] = newValue }
@@ -146,6 +160,8 @@ final class MobileNavigation {
           section: .agents, queries: [ReadQuery(.agent, id: id), ReadQuery(.environment, id: id)])
       case .project(let id):
         return MobileScreen(section: .projects, queries: [ReadQuery(.project, id: id)])
+      case .reference(let reference):
+        return MobileScreen(section: .reference, queries: [reference.query])
       case .connection: return MobileScreen(section: .connection, queries: [])
       case .proposals: return MobileScreen(section: .diagnostics, queries: [])
       case .help, .guide: return MobileScreen(section: .help, queries: [])

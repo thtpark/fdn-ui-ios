@@ -90,7 +90,7 @@ one error without an empty Replies section.
 - Native Board/List selection and compact project/assignee/status/saved filters.
 - Me is an assignee filter, not an assumption that all work is local. Named
   filters persist locally per actor; their menu also controls archive inclusion.
-- Compact issue rows show title, real task ID/key, exact state, project,
+- Compact issue rows show the linked title, exact state, project,
   assignee, numeric priority and updated time (or explicit missing-time state).
 - Backlog, To Do, In Progress, Awaiting Verification and Done have separate
   board lanes. Cancelled/won't-do outcomes and unknown statuses stay separate.
@@ -101,7 +101,7 @@ one error without an empty Replies section.
 
 ## 5. Screen C: Full task detail and manual input
 
-Show title, real issue key and pinned exact state. Use two columns when space
+Show title and pinned exact state; raw IDs stay in technical details. Use two columns when space
 permits: description/criteria/result/activity centrally; metadata/actions in an
 inspector. Narrow and accessibility layouts collapse Details & actions.
 Keep complete content reachable:

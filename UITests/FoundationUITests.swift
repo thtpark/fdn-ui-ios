@@ -133,7 +133,8 @@ final class FoundationUITests: XCTestCase {
     app.buttons["List"].firstMatch.tap()
     let task = onboardingTask(in: app)
     XCTAssertTrue(task.waitForExistence(timeout: 10))
-    XCTAssertTrue(task.label.contains("task_55555555555555555555555555555555"), task.label)
+    XCTAssertTrue(task.label.contains("Polish the onboarding flow"), task.label)
+    XCTAssertFalse(task.label.contains("task_55555555555555555555555555555555"), task.label)
     XCTAssertTrue(
       task.label.contains("Updated") || task.label.contains("No update time"), task.label)
     capture("Tasks - compact issue list", app: app)
@@ -176,9 +177,17 @@ final class FoundationUITests: XCTestCase {
     let inspector = app.buttons["Details & actions"].firstMatch
     XCTAssertTrue(inspector.waitForExistence(timeout: 10))
     inspector.tap()
+    let assignee = app.buttons["Mira"].firstMatch
     XCTAssertTrue(app.staticTexts["Assignee"].firstMatch.exists)
+    XCTAssertTrue(assignee.exists)
+    XCTAssertTrue(app.buttons["Fieldwork"].firstMatch.exists)
     capture("Task - expanded inspector", app: app)
+    assignee.tap()
+    XCTAssertTrue(app.navigationBars["Agent"].waitForExistence(timeout: 10))
+    guard app.navigationBars["Agent"].exists else { return }
+    navigateBack(in: app)
     let section = app.descendants(matching: .any)["task-section"].firstMatch
+    XCTAssertTrue(section.waitForExistence(timeout: 10))
     section.tap()
     tapMenuChoice("Worklogs", in: app)
     XCTAssertTrue(app.buttons["Add worklog"].firstMatch.waitForExistence(timeout: 10))
@@ -200,6 +209,59 @@ final class FoundationUITests: XCTestCase {
       .firstMatch.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Raw JSON"].firstMatch.exists)
     capture("Task - technical disclosure", app: app)
+  }
+
+  @MainActor
+  func testNamedEntityLinksOpenExactTaskRunAndCommentAndKeepBackNavigation() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("Inbox", in: app)
+    let conversation = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Onboarding handoff")
+    ).firstMatch
+    XCTAssertTrue(conversation.waitForExistence(timeout: 10))
+    conversation.tap()
+
+    let taskLink = app.links["Polish the onboarding flow"].firstMatch
+    XCTAssertTrue(taskLink.waitForExistence(timeout: 10), app.debugDescription)
+    for _ in 0..<4 where !taskLink.isHittable { app.swipeUp() }
+    taskLink.tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["task-section"].firstMatch.waitForExistence(timeout: 10))
+    navigateBack(in: app)
+
+    let runLink = app.links["Fictional preview; no execution occurred."].firstMatch
+    XCTAssertTrue(runLink.waitForExistence(timeout: 10), app.debugDescription)
+    for _ in 0..<4 where !runLink.isHittable { app.swipeUp() }
+    runLink.tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["linked-record-run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+        .firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertFalse(app.staticTexts["run_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].exists)
+    capture("Named run link - exact record", app: app)
+    navigateBack(in: app)
+
+    let commentLink = app.links["Review round 1"].firstMatch
+    XCTAssertTrue(commentLink.waitForExistence(timeout: 10), app.debugDescription)
+    for _ in 0..<4 where !commentLink.isHittable { app.swipeUp() }
+    commentLink.tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["linked-record-entry_000000000000000000000000000003e8"]
+        .firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+    capture("Named discussion link - exact record", app: app)
+    navigateBack(in: app)
+    XCTAssertTrue(taskLink.waitForExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func navigateBack(in app: XCUIApplication) {
+    let adaptiveBack = app.descendants(matching: .any)["BackButton"].firstMatch
+    let back = adaptiveBack.exists ? adaptiveBack : app.navigationBars.buttons.firstMatch
+    XCTAssertTrue(back.waitForExistence(timeout: 5))
+    back.tap()
   }
 
   @MainActor

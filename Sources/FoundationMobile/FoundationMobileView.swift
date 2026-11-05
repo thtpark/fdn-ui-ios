@@ -1,5 +1,6 @@
 #if os(iOS)
   import FoundationCore
+  import FoundationMedia
   import SwiftUI
   import UIKit
 
@@ -27,6 +28,13 @@
           : Color(red: 0.18, green: 0.43, blue: 0.40)
       )
       .labeledContentStyle(PhoneValueStyle())
+      .onOpenURL { url in
+        guard let reference = EntityReference(url: url) else {
+          model.notice = "This Foundation link is not a supported entity reference."
+          return
+        }
+        session.navigation.openReference(reference)
+      }
       .sheet(item: $model.editor) { PhoneEditor(session: session, request: $0) }
       .sheet(item: $model.humanHelp) { PhoneHumanHelpSheet(session: session, help: $0) }
       .sheet(item: $model.announcement) { PhoneAnnouncement(session: session, request: $0) }
@@ -48,6 +56,7 @@
       ) { _ in
         Task { await session.suspend() }
       }
+      .entityLinks(model: model) { session.navigation.openReference($0) }
     }
 
     @ViewBuilder private var tabs: some View {
@@ -94,6 +103,9 @@
               PhoneRecords(session: session, query: query, title: title)
             case .agent(let id): PhoneAgent(session: session, id: id)
             case .project(let id): PhoneProject(session: session, id: id)
+            case .reference(let reference):
+              EntityRecordContent(model: session.model, reference: reference)
+                .navigationTitle(reference.kind.title).navigationBarTitleDisplayMode(.inline)
             case .connection: PhoneConnection(session: session)
             case .proposals: PhoneProposals(session: session)
             case .help: PhoneHelp(session: session)
@@ -201,7 +213,7 @@
                   if let id = task.id {
                     NavigationLink(value: MobileDestination.task(id, list: query)) {
                       VStack(alignment: .leading, spacing: 6) {
-                        Text(task["title"]?.string ?? id).font(.headline)
+                        EntityText(task["title"]?.string ?? id).font(.headline)
                         Text(model.name(for: task["project_id"]?.string)).font(.subheadline)
                         Text(task["status"]?.string ?? "Unknown state").font(.caption)
                           .foregroundStyle(.secondary)

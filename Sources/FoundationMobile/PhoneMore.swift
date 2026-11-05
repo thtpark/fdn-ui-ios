@@ -119,6 +119,7 @@
                 ReadQuery(.knowledgeHistory, id: id), title: "Private history"))
           }
           if query.kind == .mentions, let id = item["entry_id"]?.string ?? item.id {
+            EntityLink(id, title: "Discussion entry")
             PhoneAction(
               title: "Acknowledge this generation", symbol: "checkmark.bubble",
               session: session, request: .init(.mention, target: id, basis: item))
@@ -182,7 +183,7 @@
           if let description = project["description"]?.string,
             !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           {
-            Text(description).textSelection(.enabled)
+            MarkdownContent(description).textSelection(.enabled)
           }
           if session.model.actor?.founder == true
             || project["delegates"]?.array?.contains(.string(session.model.actor?.id ?? "")) == true

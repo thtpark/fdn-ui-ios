@@ -157,7 +157,7 @@
     private var model: AppModel { session.model }
     var body: some View {
       VStack(alignment: .leading, spacing: 14) {
-        Text(model.name(for: message["sender_id"]?.string)).font(.headline)
+        EntityLink(message["sender_id"]?.string).font(.headline)
         PhoneTimestamp(seconds: message["created_at"]?.integer, label: "Sent")
         MessageContent(model: model, message: message)
         HumanHelpButton(model: model, message: message)
