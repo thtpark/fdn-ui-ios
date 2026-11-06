@@ -68,7 +68,7 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
-The package links Foundation **0.3.36 development source**. Its generated
+The package links Foundation **0.3.38 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
 server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
@@ -107,6 +107,28 @@ programs. New commands are not a downgrade or identity-recovery workaround.
 No Mac relay, copied desktop keys/provider authentication, process-global HOME
 changes, second controller/work slot, provider inference, native control receiver
 or desktop-health publisher is used.
+
+### Pinned SSH negotiation (build 8)
+
+The embedded client selects host-key algorithms from the configured endpoint's
+existing pins. This fixes an Ed25519-pinned connection to an SSH server that also
+offers ECDSA/RSA keys, without changing trust or disabling host-key verification.
+RSA-SHA2, hashed/rotating pins and host-certificate CAs remain supported.
+An SSH permission denial does not itself prove device revocation.
+Update the existing app to preserve prepared/enrolled keys and local proposals;
+this client fix requires no reinstallation, new enrollment or server SSH change.
+Development builds and fixtures remain distinct from signed distribution and
+physical-phone connection verification.
+
+### Foreground observation (build 9)
+
+Replacing visible interests may cancel an older subscription request without
+closing the app's shared observer. This fixes the internal/closed-pipe failure
+that left cached reads available but disabled message, comment and task editing.
+Already-cancelled interests do not dispatch; background/explicit shutdown still
+cancels and joins the observer. Publishing remains gated on a healthy live
+connection and freshly authoritative manual mode. Prepared keys, enrollment,
+exact proposals and the SSH fix from build 8 remain unchanged.
 
 ## Files, publications and inline media
 
