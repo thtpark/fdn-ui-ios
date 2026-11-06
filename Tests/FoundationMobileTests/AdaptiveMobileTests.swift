@@ -164,6 +164,8 @@ struct AdaptiveMobileTests {
     #expect((read["read_at"]?.integer ?? 0) > 0)
     #expect(read["state"] == incoming["state"])
     #expect(model.notice == "CLI warnings: Preview change only; nothing was published or executed.")
+    #expect(session.errorNotice == nil)
+    #expect(session.warningNotice == model.notice)
     var parent = read
     let recipient = try read.requiredString("sender_id")
     for turn in 1...2 {
@@ -182,6 +184,82 @@ struct AdaptiveMobileTests {
     #expect(model.resource(ReadQuery(.provider)).value == nil)
     await session.close()
     try FileManager.default.removeItem(at: root)
+  }
+
+  @Test(arguments: [false, true])
+  func successfulOperationsStayQuietAndWarningsRemainNonmodal(hasWarnings: Bool) async throws {
+    let root = try fixtureDirectory()
+    let warning = "Review the delivery receipt."
+    let client = OperationFeedbackCLI(warnings: hasWarnings ? [warning] : [])
+    let session = MobileSession(preview: true, root: root, client: client)
+    await session.activate()
+    let proposal = try await session.model.perform(feedbackMessage)
+    #expect(proposal.state == .accepted)
+    let success = "Preview action simulated. Nothing was published or executed."
+    let expected: AppNotice =
+      hasWarnings ? .warning(success + "\nCLI warnings: " + warning) : .success(success)
+    #expect(session.model.feedback == expected)
+    #expect(session.model.notice == expected.message)
+    #expect(session.errorNotice == nil)
+    #expect(session.warningNotice == (hasWarnings ? expected.message : nil))
+    session.errorNotice = nil
+    #expect(session.model.feedback == expected)
+    session.dismissWarning()
+    #expect(session.model.feedback == (hasWarnings ? nil : expected))
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
+  @Test
+  func explicitErrorsStillRequestAlertsAndCannotBeDismissedAsWarnings() throws {
+    let root = try fixtureDirectory()
+    let session = MobileSession(preview: true, root: root)
+    let message = "The current draft could not be saved."
+    session.model.notice = message
+    #expect(session.model.feedback == .error(message))
+    #expect(session.errorNotice == message)
+    #expect(session.warningNotice == nil)
+    session.dismissWarning()
+    #expect(session.errorNotice == message)
+    session.errorNotice = nil
+    #expect(session.model.feedback == nil)
+    try FileManager.default.removeItem(at: root)
+  }
+
+  @Test
+  func uncertainOperationsStillRequestErrorAlertsAndRetainTheOriginalProposal() async throws {
+    let root = try fixtureDirectory()
+    let client = OperationFeedbackCLI(losesAcknowledgement: true)
+    let session = MobileSession(preview: true, root: root, client: client)
+    await session.activate()
+    do {
+      _ = try await session.model.perform(feedbackMessage)
+      Issue.record("A lost acknowledgement must not be reported as a successful operation.")
+    } catch let failure as CLIFailure {
+      #expect(failure.code == "unavailable")
+    }
+    let proposal = try #require(session.model.unresolved.first)
+    #expect(proposal.state == .uncertain)
+    let message = try #require(session.errorNotice)
+    #expect(message.contains("Outcome unknown."))
+    #expect(session.model.feedback == .error(message))
+    #expect(session.warningNotice == nil)
+    session.dismissWarning()
+    #expect(session.errorNotice == message)
+    session.errorNotice = nil
+    #expect(session.model.feedback == nil)
+    #expect(session.model.unresolved.first?.id == proposal.id)
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
+  private var feedbackMessage: Mutation {
+    Mutation(
+      .messageSend,
+      body: .object([
+        "recipient_id": .string(PreviewIDs.atlas), "body": .string("Phone feedback fixture"),
+        "kind": .string("direct"), "origin": .string("human"), "response_requested": .bool(false),
+      ]))
   }
 
   @Test
@@ -243,6 +321,38 @@ struct AdaptiveMobileTests {
       at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     return root
   }
+}
+
+private actor OperationFeedbackCLI: AgentCLI {
+  private let preview = PreviewCLI()
+  private let warnings: [String]
+  private let losesAcknowledgement: Bool
+
+  init(warnings: [String] = [], losesAcknowledgement: Bool = false) {
+    self.warnings = warnings
+    self.losesAcknowledgement = losesAcknowledgement
+  }
+
+  func query(_ query: ReadQuery) async throws -> CLIResponse { try await preview.query(query) }
+  func mutate(_ mutation: Mutation, operationID: String) async throws -> CLIResponse {
+    let response = try await preview.mutate(mutation, operationID: operationID)
+    if losesAcknowledgement {
+      throw CLIFailure(
+        code: "unavailable", message: "Fixture lost the accepted response", retryable: true)
+    }
+    return CLIResponse(
+      data: response.data, operationID: response.operationID, warnings: warnings)
+  }
+  func observations() async -> AsyncThrowingStream<ObservationEvent, any Error> {
+    await preview.observations()
+  }
+  func watch(since: String?) async -> AsyncThrowingStream<JSONValue, any Error> {
+    await preview.watch(since: since)
+  }
+  func setSubscriptions(_ queries: [ReadQuery]) async throws {
+    try await preview.setSubscriptions(queries)
+  }
+  func close() async { await preview.close() }
 }
 
 private actor DelayedCloseCLI: AgentCLI {

@@ -17,6 +17,11 @@ acknowledgements retain visible content and layout, including successful empty
 results; errors remain explicit. A connected terminal/screen session is not a
 loading operation.
 
+Routine successes never require dismissing a system alert. Show non-critical
+operation warnings inline with an accessible dismiss action; reserve operation
+alerts for errors and uncertain outcomes requiring attention. Keep destructive
+and unsaved-change confirmations.
+
 Use system typography, touch-sized controls and the same clear nouns and action
 labels as macOS. Group related values without a border around every group.
 Subtitles, introductions and helper text are optional: retain a sentence only

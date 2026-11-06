@@ -89,6 +89,61 @@ final class FoundationUITests: XCTestCase {
   }
 
   @MainActor
+  func testSuccessfulPublishingKeepsWarningsInlineInsteadOfOpeningAnAlert() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("Tasks", in: app)
+    onboardingTask(in: app).tap()
+    let section = app.descendants(matching: .any)["task-section"].firstMatch
+    XCTAssertTrue(section.waitForExistence(timeout: 10))
+    for _ in 0..<3 where !section.isHittable { app.swipeUp() }
+    section.tap()
+    tapMenuChoice("Worklogs", in: app)
+    let add = app.buttons["Add worklog"].firstMatch
+    XCTAssertTrue(add.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    add.tap()
+    let body = app.textViews["editor-body"]
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    body.tap()
+    body.typeText("Quiet operation feedback fixture.")
+    let publish = app.descendants(matching: .any)["editor-publish"].firstMatch
+    XCTAssertTrue(publish.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+    publish.tap()
+    XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
+    XCTAssertFalse(app.alerts.firstMatch.exists)
+    let warning = app.descendants(matching: .any)["operation-warning"].firstMatch
+    XCTAssertTrue(warning.waitForExistence(timeout: 5))
+    capture("Successful publish - inline warning, no alert", app: app)
+    app.buttons["dismiss-operation-warning"].tap()
+    XCTAssertTrue(warning.wait(for: \.exists, toEqual: false, timeout: 5))
+    XCTAssertTrue(add.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    add.tap()
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.alerts.firstMatch.exists)
+    editorCancel(in: app).tap()
+  }
+
+  @MainActor
+  func testOperationErrorsStillPresentANativeAlert() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    app.open(try XCTUnwrap(URL(string: "foundation://unsupported")))
+    let alert = app.alerts["Foundation"]
+    XCTAssertTrue(alert.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      alert.staticTexts["This Foundation link is not a supported entity reference."].exists)
+    capture("Operation error - native alert", app: app)
+    alert.buttons["OK"].tap()
+    XCTAssertTrue(alert.wait(for: \.exists, toEqual: false, timeout: 5))
+  }
+
+  @MainActor
   func testClearingSharedNotesRequiresConfirmationAndCanBeCancelled() throws {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]

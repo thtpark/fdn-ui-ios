@@ -270,6 +270,12 @@ drafts/proposals use an isolated temporary preview directory.
 
 ## Implemented screens and manual workflows
 
+Routine successful operations, including publishing, announcements and file
+transfers, do not open system alerts. Results remain in the relevant screen and
+retained operation records. CLI warnings use a dismissible inline banner;
+errors and uncertain outcomes retain their existing alert or inline recovery.
+Destructive-action and unsaved-change confirmations remain unchanged.
+
 - Home: identity, passive agent-wide mode, foreground connectivity, loaded-scope
   attention, shared task observations and manual entry points.
 - Tasks: Board/List, compact issue metadata, saved filters, full description/

@@ -42,6 +42,29 @@ public final class MobileSession {
 
   public var manualAvailable: Bool { foreground && model.manualAvailable }
 
+  var errorNotice: String? {
+    get {
+      guard case .error(let message)? = model.feedback else { return nil }
+      return message
+    }
+    set {
+      if let newValue {
+        model.notice = newValue
+      } else if case .error? = model.feedback {
+        model.notice = nil
+      }
+    }
+  }
+
+  var warningNotice: String? {
+    guard case .warning(let message)? = model.feedback else { return nil }
+    return message
+  }
+
+  func dismissWarning() {
+    if case .warning? = model.feedback { model.notice = nil }
+  }
+
   func humanRuntime() throws -> NativeRuntime {
     guard foreground, model.connected, let runtime else {
       throw CLIFailure.invalid("An active foreground connection is required for human assistance.")

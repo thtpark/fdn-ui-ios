@@ -20,6 +20,19 @@
             .font(.caption.weight(.semibold)).padding(10).frame(maxWidth: .infinity)
             .background(.yellow.opacity(0.15)).accessibilityIdentifier("preview-banner")
         }
+        if let warning = session.warningNotice {
+          HStack(alignment: .top, spacing: 8) {
+            Label(warning, systemImage: "exclamationmark.triangle")
+              .font(.callout).textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+              .accessibilityIdentifier("operation-warning")
+            Button("Dismiss warning", systemImage: "xmark") { session.dismissWarning() }
+              .labelStyle(.iconOnly).buttonStyle(.plain).frame(minWidth: 44, minHeight: 44)
+              .accessibilityIdentifier("dismiss-operation-warning")
+          }
+          .padding(.horizontal, 16).foregroundStyle(.orange)
+          .background(.orange.opacity(0.1))
+        }
         tabs
       }
       .tint(
@@ -38,7 +51,7 @@
       .sheet(item: $model.editor) { PhoneEditor(session: session, request: $0) }
       .sheet(item: $model.humanHelp) { PhoneHumanHelpSheet(session: session, help: $0) }
       .sheet(item: $model.announcement) { PhoneAnnouncement(session: session, request: $0) }
-      .modifier(PhoneNotice(notice: $model.notice))
+      .modifier(PhoneNotice(notice: $session.errorNotice))
       .task(
         id: ScreenActivity(
           screen: session.navigation.screen(model: model), connected: model.connected,
