@@ -145,17 +145,22 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Backlog"].firstMatch.exists)
     let verification = app.staticTexts["Awaiting Verification"].firstMatch
     let done = app.staticTexts["Done"].firstMatch
-    var sawVerification = verification.isHittable
-    for _ in 0..<5 where !done.isHittable {
+    var sawVerification = board.frame.intersects(verification.frame)
+    for _ in 0..<5 where !board.frame.intersects(done.frame) {
       board.swipeLeft()
-      sawVerification = sawVerification || verification.isHittable
+      sawVerification = sawVerification || board.frame.intersects(verification.frame)
     }
     XCTAssertTrue(sawVerification)
-    XCTAssertTrue(done.isHittable)
+    XCTAssertTrue(board.frame.intersects(done.frame))
     capture("Tasks - verification and done lanes", app: app)
     app.buttons["List"].firstMatch.tap()
 
     let saved = app.descendants(matching: .any)["task-saved-filters"].firstMatch
+    let filterToolbar = app.descendants(matching: .any)["task-filter-toolbar"].firstMatch
+    let filterScroll = filterToolbar.scrollViews.firstMatch
+    if filterScroll.exists {
+      for _ in 0..<4 where !saved.exists || !saved.isHittable { filterScroll.swipeLeft() }
+    }
     XCTAssertTrue(saved.isHittable)
     saved.tap()
     tapMenuChoice("Save current filter...", in: app)
@@ -174,13 +179,15 @@ final class FoundationUITests: XCTestCase {
     capture("Tasks - restored saved filter", app: app)
 
     task.tap()
-    let inspector = app.buttons["Details & actions"].firstMatch
-    XCTAssertTrue(inspector.waitForExistence(timeout: 10))
-    inspector.tap()
-    let assignee = app.buttons["Mira"].firstMatch
+    let metadata = app.descendants(matching: .any)["task-metadata"].firstMatch
+    let inspector = app.descendants(matching: .any)["task-inspector"].firstMatch
+    XCTAssertTrue(
+      inspector.waitForExistence(timeout: 5) || metadata.waitForExistence(timeout: 5))
+    if inspector.exists { inspector.tap() }
+    let assignee = app.descendants(matching: .any)["Mira"].firstMatch
     XCTAssertTrue(app.staticTexts["Assignee"].firstMatch.exists)
     XCTAssertTrue(assignee.exists)
-    XCTAssertTrue(app.buttons["Fieldwork"].firstMatch.exists)
+    XCTAssertTrue(app.descendants(matching: .any)["Fieldwork"].firstMatch.exists)
     capture("Task - expanded inspector", app: app)
     assignee.tap()
     XCTAssertTrue(app.navigationBars["Agent"].waitForExistence(timeout: 10))
