@@ -8,6 +8,7 @@
     @State private var sharing = false
     var body: some View {
       List {
+        NavigationLink("Agent diagnostics", value: MobileDestination.diagnostics)
         Section("Shared Foundation") {
           if session.model.actor?.founder == true {
             Button("Live terminal & screen sharing") { sharing = true }
@@ -161,10 +162,10 @@
               title: "Edit public status", symbol: "text.bubble", session: session,
               request: .init(.status, target: id, basis: agent))
           }
-          NavigationLink(
-            "Saved diagnostics",
-            value: MobileDestination.records(
-              ReadQuery(.diagnostics, id: id), title: "Saved diagnostics"))
+          if session.model.canReadDiagnostics(id) {
+            NavigationLink("Agent diagnostics", value: MobileDestination.agentDiagnostics(id))
+              .accessibilityIdentifier("open-agent-diagnostics")
+          }
           PhoneRecord(value: agent)
         }
         PhoneAgentEnvironment(session: session, agentID: id)

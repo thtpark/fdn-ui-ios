@@ -24,6 +24,8 @@ enum MobileDestination: Hashable {
   case conversation(String, list: ReadQuery)
   case records(ReadQuery, title: String)
   case agent(String)
+  case diagnostics
+  case agentDiagnostics(String)
   case project(String)
   case connection, proposals, help
   case guide(String)
@@ -158,6 +160,8 @@ final class MobileNavigation {
       case .agent(let id):
         return MobileScreen(
           section: .agents, queries: [ReadQuery(.agent, id: id), ReadQuery(.environment, id: id)])
+      case .diagnostics, .agentDiagnostics:
+        return MobileScreen(section: .diagnostics, queries: [])
       case .project(let id):
         return MobileScreen(section: .projects, queries: [ReadQuery(.project, id: id)])
       case .reference(let reference):

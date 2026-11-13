@@ -8,6 +8,23 @@ import Testing
 @MainActor
 struct AdaptiveMobileTests {
   @Test
+  func agentDiagnosticsKeepTheSelectedAgentAndRemainRoutableOffline() {
+    let session = MobileSession(preview: true)
+    let original = MobileDestination.agent(PreviewIDs.atlas)
+    session.navigation.tab = .more
+    session.navigation[path: .more] = [original, .agentDiagnostics(PreviewIDs.atlas)]
+    #expect(session.navigation.screen(model: session.model).section == .diagnostics)
+    #expect(session.navigation.screen(model: session.model).queries.isEmpty)
+    #expect(session.navigation[path: .more].first == original)
+    #expect(!session.foreground)
+    #expect(!session.model.founderAgentControlsAvailable)
+    session.navigation[path: .more].removeLast()
+    #expect(session.navigation[path: .more] == [original])
+    session.navigation[path: .more].append(.diagnostics)
+    #expect(session.navigation.screen(model: session.model).section == .diagnostics)
+  }
+
+  @Test
   func namedEntityLinksPushExactRecordsWithoutLosingTheOriginalScreen() throws {
     let session = MobileSession(preview: true)
     let navigation = session.navigation

@@ -1,6 +1,56 @@
 import XCTest
 
 final class FoundationUITests: XCTestCase {
+  @MainActor
+  func testAgentDiagnosticsAndResetRequireExplicitFounderConfirmation() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("More", in: app)
+    app.staticTexts["Agents"].tap()
+    let atlas = app.staticTexts["Atlas"].firstMatch
+    XCTAssertTrue(atlas.waitForExistence(timeout: 10))
+    atlas.tap()
+    let open = app.descendants(matching: .any)["open-agent-diagnostics"].firstMatch
+    XCTAssertTrue(open.waitForExistence(timeout: 10))
+    open.tap()
+    let diagnostics = app.navigationBars["Agent diagnostics"].firstMatch
+    XCTAssertTrue(diagnostics.waitForExistence(timeout: 10))
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Authoritative mode"))
+        .firstMatch.exists)
+    let reset = app.buttons["agent-reset"].firstMatch
+    for _ in 0..<8 where !reset.isHittable { app.swipeUp() }
+    XCTAssertTrue(reset.isHittable)
+    reset.tap()
+    let reason = app.textViews["agent-control-reason"].firstMatch
+    XCTAssertTrue(reason.waitForExistence(timeout: 5))
+    let confirm = app.buttons["agent-control-confirm"].firstMatch
+    XCTAssertFalse(confirm.isEnabled)
+    reason.tap()
+    reason.typeText("Preserve identity and retained work while resetting runtime")
+    XCTAssertTrue(confirm.isEnabled)
+    app.buttons["Cancel"].firstMatch.tap()
+    XCTAssertTrue(reset.waitForExistence(timeout: 5))
+    XCTAssertFalse(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "runtime-reset - queued"))
+        .firstMatch.exists)
+    reset.tap()
+    XCTAssertTrue(reason.waitForExistence(timeout: 5))
+    reason.tap()
+    reason.typeText("Explicit preview runtime reset")
+    confirm.tap()
+    let queued = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "runtime-reset - queued")
+    ).firstMatch
+    for _ in 0..<6 where !queued.exists { app.swipeUp() }
+    XCTAssertTrue(queued.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["Runtime reset completed"].exists)
+    capture("Per-agent diagnostics - explicit queued control", app: app)
+  }
+
   override func setUp() async throws {
     try await super.setUp()
     await MainActor.run { XCUIDevice.shared.orientation = .portrait }

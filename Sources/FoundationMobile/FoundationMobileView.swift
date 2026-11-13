@@ -115,6 +115,18 @@
             case .records(let query, let title):
               PhoneRecords(session: session, query: query, title: title)
             case .agent(let id): PhoneAgent(session: session, id: id)
+            case .diagnostics:
+              ScrollView {
+                AgentDiagnosticsBrowser(model: session.model, controlsEnabled: session.foreground)
+              }
+              .navigationTitle("Agent diagnostics").navigationBarTitleDisplayMode(.inline)
+            case .agentDiagnostics(let id):
+              ScrollView {
+                AgentDiagnosticsPanel(
+                  model: session.model, agentID: id, controlsEnabled: session.foreground
+                )
+                .padding(20)
+              }.navigationTitle("Agent diagnostics").navigationBarTitleDisplayMode(.inline)
             case .project(let id): PhoneProject(session: session, id: id)
             case .reference(let reference):
               EntityRecordContent(model: session.model, reference: reference)

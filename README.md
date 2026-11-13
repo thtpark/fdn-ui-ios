@@ -1,8 +1,33 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.5.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.6.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
+
+## Per-agent diagnostics and Founder recovery
+
+More and each Agent detail offer **Agent diagnostics** for a selected agent.
+Full safe health, component problems, provider observations, reasons/next actions
+and separate liveness/progress/deadline/server clocks replace generic record
+counts. Private saved snapshots stay readable offline for their original
+connection/identity/device/key generation; missing/stale data is never healthy.
+Back retains the originating agent/navigation stack.
+
+Founder-only fresh inspection, exact proven closed-session recovery, runtime
+reset and independently supervised native restart use the shared durable proposal/
+result flow. Recovery/reset/restart require explicit reasoned confirmation.
+Controls need live foreground Founder authority, even though the diagnostic
+view remains readable offline; ordinary publishing retains its manual-mode gate.
+Queued/checking/expired outcomes never imply recovery. Unknown submissions
+replay only their original operation and input, without another native effect.
+
+The new in-memory controls and native restart need compatible Foundation
+**0.3.41** source. Native restart additionally needs administrator-provisioned
+Foundation root receiver routes and target restart policy; no SSH keys, paths
+or shell commands enter the phone request. Keys, sign-in, journals, history,
+budgets and fences remain, and only unchanged verified prior mode can be
+restored. Policy provisioning/deployment and physical-device qualification
+remain separately authorized; this source change does not restart Agent1.
 
 ## Task workspace
 
@@ -68,7 +93,7 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
-The package links Foundation **0.3.38 development source**. Its generated
+The package links Foundation **0.3.41 development source**. Its generated
 runtime source manifest records the exact commit/dirty state and source digest.
 Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
 server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
