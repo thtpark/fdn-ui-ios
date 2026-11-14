@@ -148,10 +148,17 @@
             value: agent["preferences"]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
               ?? ((agent["preferences"]?["provider"]?.string ?? "").isEmpty
                 ? "Worker local default" : "Provider-selected"))
-          if session.model.actor?.founder == true {
+          if session.model.actor?.founder == true || id == session.model.actor?.id {
             PhoneAction(
               title: "Set provider & model defaults", symbol: "slider.horizontal.3",
               session: session, request: .init(.preferences, target: id, basis: agent))
+          }
+          if session.model.actor?.founder == true {
+            if id != session.model.actor?.id {
+              PhoneAction(
+                title: "Ask agent to choose a model", symbol: "sparkles",
+                session: session, request: .init(.modelRequest, target: id, basis: agent))
+            }
             PhoneAction(
               title: agent["mode"]?.string == "ai" ? "Pause to manual" : "Resume AI",
               symbol: "pause.circle",

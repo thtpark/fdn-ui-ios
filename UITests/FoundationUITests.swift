@@ -2,6 +2,41 @@ import XCTest
 
 final class FoundationUITests: XCTestCase {
   @MainActor
+  func testPreferredModelPickerOffersOnlyAuthenticatedComputerModels() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("More", in: app)
+    app.staticTexts["Agents"].tap()
+    let agent = app.staticTexts["Atlas"].firstMatch
+    XCTAssertTrue(agent.waitForExistence(timeout: 10))
+    agent.tap()
+    let edit = app.buttons["Set provider & model defaults"].firstMatch
+    XCTAssertTrue(edit.waitForExistence(timeout: 10))
+    edit.tap()
+    let provider = app.descendants(matching: .any)["authenticated-provider-picker"].firstMatch
+    XCTAssertTrue(provider.waitForExistence(timeout: 10))
+    provider.tap()
+    XCTAssertFalse(app.buttons["Codex"].exists, "Unverified credentials must not be offered.")
+    let copilot = app.buttons["Copilot"].firstMatch
+    XCTAssertTrue(copilot.waitForExistence(timeout: 5))
+    copilot.tap()
+    let selectedProvider = NSPredicate(format: "label CONTAINS %@", "Copilot")
+    expectation(for: selectedProvider, evaluatedWith: provider)
+    waitForExpectations(timeout: 5)
+    let model = app.descendants(matching: .any)["authenticated-model-picker"].firstMatch
+    XCTAssertTrue(model.waitForExistence(timeout: 5))
+    model.tap()
+    let choice = app.buttons["preview-model"].firstMatch
+    XCTAssertTrue(choice.waitForExistence(timeout: 5))
+    choice.tap()
+    XCTAssertFalse(app.textFields["Preferred model (optional)"].exists)
+    capture("Authenticated computer model picker", app: app)
+  }
+
+  @MainActor
   func testAgentDiagnosticsAndResetRequireExplicitFounderConfirmation() throws {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]

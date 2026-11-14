@@ -17,6 +17,10 @@
     @State private var confirmClear = false
     @State private var failure: String?
     @State private var autosave: Task<Void, Never>?
+    @State private var modelOptions: AuthenticatedModelOptions?
+    @State private var modelComputer = ""
+    @State private var modelOptionsFailure: String?
+    @State private var modelUptime = ProcessInfo.processInfo.systemUptime
     private var model: AppModel { session.model }
     private var dirty: Bool { draft != original || restored }
     private var canPublish: Bool {
@@ -24,10 +28,33 @@
       guard ![.message, .reply].contains(request.kind) || draft.recipient != model.actor?.id else {
         return false
       }
+      guard modelSelectionAllowed else { return false }
       return session.manualAvailable
         || (session.foreground && request.kind == .messageRead && model.messageReadAvailable)
         || (session.foreground && model.connected && model.actor?.founder == true
           && request.kind == .mode && draft.choice == "manual")
+    }
+    private var needsModelOptions: Bool {
+      [.preferences, .taskAssign, .taskProvider, .taskCreate].contains(request.kind)
+    }
+    private var modelTarget: String {
+      switch request.kind {
+      case .preferences: request.target.isEmpty ? model.actor?.id ?? "" : request.target
+      case .taskAssign: draft.assignee
+      case .taskProvider: request.basis?["assignee_id"]?.string ?? ""
+      default: ""
+      }
+    }
+    private var modelProviders: [AuthenticatedModelProvider] {
+      modelOptions?.providers(on: modelComputer, uptime: modelUptime) ?? []
+    }
+    private var modelSelectionAllowed: Bool {
+      guard needsModelOptions, !draft.provider.isEmpty else { return true }
+      guard let modelOptions, modelOptions.agentID == modelTarget else { return false }
+      return
+        (try? modelOptions.binding(
+          for: modelComputer, provider: draft.provider, model: draft.model, uptime: modelUptime))
+        != nil
     }
 
     init(session: MobileSession, request: EditorRequest) {
@@ -162,15 +189,15 @@
 
     @ViewBuilder private var fields: some View {
       switch request.kind {
-      case .message, .reply:
+      case .message, .reply, .modelRequest:
         Section("Private message") {
           Picker("Recipient", selection: $draft.recipient) {
             Text("Choose").tag("")
             ForEach(model.messageRecipients, id: \.id) {
               Text($0["name"]?.string ?? "Agent").tag($0.id ?? "")
             }
-          }.disabled(request.kind == .reply)
-          if draft.recipient == model.actor?.id {
+          }.disabled(request.kind == .reply || request.kind == .modelRequest)
+          if request.kind != .modelRequest && draft.recipient == model.actor?.id {
             Text("Messages to yourself are not allowed. Choose another recipient.")
               .foregroundStyle(.red)
           }
@@ -416,19 +443,73 @@
 
     private var providerFields: some View {
       Group {
+        if let options = modelOptions, options.computers.count > 1 {
+          Picker("Agent computer", selection: $modelComputer) {
+            Text("Choose computer").tag("")
+            ForEach(options.computers) { Text($0.name).tag($0.id) }
+          }
+        }
         Picker(
           "Preferred provider",
           selection: Binding(get: { draft.provider }, set: { draft.selectProvider($0) })
         ) {
           Text(request.kind == .preferences ? "Worker local defaults" : "Inherit agent defaults")
             .tag("")
-          Text("Codex").tag("codex")
-          Text("Copilot").tag("copilot")
+          ForEach(modelProviders) { Text($0.name).tag($0.id) }
         }
-        TextField("Preferred model (optional)", text: $draft.model)
-          .textInputAutocapitalization(.never).autocorrectionDisabled()
-        Text("Task preferences override agent defaults. Unavailable models use provider selection.")
+        .accessibilityIdentifier("authenticated-provider-picker")
+        Picker("Preferred model", selection: $draft.model) {
+          Text("Let this provider choose").tag("")
+          ForEach(
+            modelProviders.first(where: { $0.id == draft.provider })?.models ?? [], id: \.self
+          ) {
+            Text($0).tag($0)
+          }
+        }.disabled(!modelProviders.contains(where: { $0.id == draft.provider }))
+          .accessibilityIdentifier("authenticated-model-picker")
+        if modelTarget.isEmpty {
+          Text("Assign the task first to choose authenticated models on its actual computer.")
+            .foregroundStyle(.secondary)
+        } else {
+          Button("Refresh authenticated options") { Task { await loadModelOptions() } }
+          if let modelOptionsFailure { PhoneError(text: modelOptionsFailure) }
+          if modelProviders.isEmpty {
+            Text(
+              "No fresh authenticated providers are reported. Signed-out, unverified and stale options are not selectable."
+            )
+            .foregroundStyle(.secondary)
+          }
+          if !modelSelectionAllowed {
+            PhoneError(
+              text: "Choose a currently authenticated provider/model or inherit agent defaults.")
+          }
+        }
+        Text("Agents may change their own defaults. Task choices and running calls stay pinned.")
           .font(.footnote).foregroundStyle(.secondary)
+      }
+      .task(id: modelTarget) { await loadModelOptions() }
+      .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+        modelUptime = ProcessInfo.processInfo.systemUptime
+      }
+    }
+    private func loadModelOptions() async {
+      let target = modelTarget
+      guard needsModelOptions, !target.isEmpty else {
+        modelOptions = nil
+        return
+      }
+      do {
+        let value = try await model.readModelOptions(target)
+        guard !Task.isCancelled, target == modelTarget else { return }
+        modelOptions = value
+        modelOptionsFailure = nil
+        modelUptime = ProcessInfo.processInfo.systemUptime
+        if !value.computers.contains(where: { $0.id == modelComputer }) {
+          modelComputer = value.computers.count == 1 ? value.computers[0].id : ""
+        }
+      } catch {
+        modelOptions = nil
+        modelOptionsFailure = error.localizedDescription
       }
     }
 
@@ -492,6 +573,15 @@
       defer { saving = false }
       await joinAutosave()
       do {
+        if needsModelOptions, !draft.provider.isEmpty {
+          guard let modelOptions else {
+            throw CLIFailure.invalid("Read current authenticated model options before publishing.")
+          }
+          draft.catalogBinding = try modelOptions.binding(
+            for: modelComputer, provider: draft.provider, model: draft.model)
+        } else {
+          draft.catalogBinding = nil
+        }
         let mutation = try draft.mutation(for: request)
         _ = try await model.perform(mutation, draftKey: request.draftKey)
         if let binding {

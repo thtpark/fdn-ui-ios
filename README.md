@@ -1,6 +1,6 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.6.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.7.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
@@ -68,8 +68,17 @@ provider execution, native upgrade, signing or deployment is implied.
 
 ## Preferred models and private message recipients
 
-Compatible Foundation 0.3.35 source adds Founder agent-default provider/model
-editing in Agent details and optional higher-priority task preferences. The
+Compatible Foundation 0.3.42 source adds authenticated computer-scoped provider/
+model pickers, self-managed defaults and **Ask agent to choose a model** in Agent
+details. Only fresh provider-reported authenticated models are choices; unverified
+credentials, signed-out providers and stale catalogs stay explicitly unavailable.
+Selections bind the actual computer/key generation, not another device's login.
+The ordinary private model-choice request grants no approval or inference bypass.
+Founder or self may change preferred defaults; task pins and running calls stay
+unchanged. Antigravity is a standalone CLI provider, not a phone controller or
+IDE automation.
+
+The
 shared editor/policy/proposal implementation preserves independent preference
 revisions and exact replay. Missing models/catalogs delegate session selection
 to the same provider; defaults do not change mode or running sessions.
