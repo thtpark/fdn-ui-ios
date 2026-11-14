@@ -50,6 +50,9 @@
       }
       .sheet(item: $model.editor) { PhoneEditor(session: session, request: $0) }
       .sheet(item: $model.humanHelp) { PhoneHumanHelpSheet(session: session, help: $0) }
+      .sheet(item: $model.sharingHelp) { request in
+        PhoneSharingViewer(session: session, target: request.target, mode: request.mode)
+      }
       .sheet(item: $model.announcement) { PhoneAnnouncement(session: session, request: $0) }
       .modifier(PhoneNotice(notice: $session.errorNotice))
       .task(

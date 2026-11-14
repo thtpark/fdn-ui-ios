@@ -1,6 +1,6 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.7.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.8.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
@@ -91,6 +91,13 @@ These source features require a compatible server/proxy/embedded runtime and
 do not imply a deployed upgrade or physical-device qualification.
 
 ## Architecture and compatibility
+
+Incoming agent messages include **Help NAME** for direct access to the selected
+screen/terminal, current agent diagnostics and reviewed provider sign-in
+requests, including plain replies without structured session metadata. The
+phone uses the same protected sharing viewer as More, in either Founder mode.
+It never interprets prose as commands, invents a grant or authorizes input,
+retries or task execution. Background/disconnect closes its owned viewer.
 
 Unexpired protected help messages offer a typed terminal/screen-session action.
 The phone reviews/reuses exact scoped grants or requests explicit Founder

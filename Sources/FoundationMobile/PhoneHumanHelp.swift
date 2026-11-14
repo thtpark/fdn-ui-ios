@@ -292,7 +292,7 @@
     }
   }
 
-  private struct PhoneSharingViewer: View {
+  struct PhoneSharingViewer: View {
     let session: MobileSession
     let target: String
     let mode: String
