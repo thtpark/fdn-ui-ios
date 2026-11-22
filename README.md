@@ -1,8 +1,20 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.8.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.9.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
+
+## Local Qwen 3.8 27B models and Founder initialization
+
+Compatible Foundation 0.3.57 source adds support for managed on-device `local`
+model catalogs (`Qwen 3.8 27B`) in computer-bound provider/model pickers and
+preferences, plus **Initialize local model...** in Agent details and **Agent
+diagnostics**. Founder can select quantized weights (`auto`, `q8_0`, `q4_K_M`)
+or unquantized `bf16` to fit available VRAM/memory, optionally apply the
+verified local model as the target's preferred default, and inspect the 60-minute
+`local-model-init` `AgentOperation` result (runtime version, memory source,
+detected GPUs, catalog publication, and preference status) directly from the
+phone.
 
 ## Per-agent diagnostics and Founder recovery
 

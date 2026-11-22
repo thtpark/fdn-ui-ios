@@ -96,7 +96,25 @@
     let item: JSONValue
     var body: some View {
       if query.kind == .agents, let id = item.id {
-        NavigationLink(item["name"]?.string ?? id, value: MobileDestination.agent(id))
+        NavigationLink(value: MobileDestination.agent(id)) {
+          VStack(alignment: .leading, spacing: 4) {
+            HStack {
+              Text(item["name"]?.string ?? id).font(.headline)
+              Spacer()
+              Text(item["mode"]?.string ?? "unknown").font(.caption).foregroundStyle(.secondary)
+            }
+            if let provider = item["preferences"]?["provider"]?.string, !provider.isEmpty {
+              let modelName = item["preferences"]?["model"]?.string ?? ""
+              let label =
+                [
+                  "codex": "Codex", "copilot": "Copilot", "antigravity": "Antigravity CLI",
+                  "local": "Local",
+                ][provider] ?? provider
+              Text(modelName.isEmpty ? label : "\(label) · \(modelName)")
+                .font(.caption).foregroundStyle(.secondary)
+            }
+          }
+        }
       } else if query.kind == .projects, let id = item.id {
         NavigationLink(item["name"]?.string ?? id, value: MobileDestination.project(id))
       } else if query.kind == .tasks, let id = item.id {
@@ -163,6 +181,14 @@
               title: agent["mode"]?.string == "ai" ? "Pause to manual" : "Resume AI",
               symbol: "pause.circle",
               session: session, request: .init(.mode, target: id, basis: agent))
+            Button {
+              session.model.pendingAgentControl = .localModelInit
+              session.navigation.openAgentDiagnostics(id)
+            } label: {
+              Label("Initialize local model...", systemImage: "cpu")
+            }
+            .disabled(!(session.foreground && session.model.founderAgentControlsAvailable))
+            .accessibilityIdentifier("phone-agent-local-model-init")
           }
           if id == session.model.actor?.id {
             PhoneAction(

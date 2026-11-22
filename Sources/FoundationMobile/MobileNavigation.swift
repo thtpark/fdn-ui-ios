@@ -107,6 +107,11 @@ final class MobileNavigation {
     if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
   }
 
+  func openAgentDiagnostics(_ id: String) {
+    let destination = MobileDestination.agentDiagnostics(id)
+    if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
+  }
+
   subscript(path tab: MobileTab) -> [MobileDestination] {
     get { paths[tab] ?? [] }
     set { paths[tab] = newValue }

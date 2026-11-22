@@ -20,6 +20,7 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(provider.waitForExistence(timeout: 10))
     provider.tap()
     XCTAssertFalse(app.buttons["Codex"].exists, "Unverified credentials must not be offered.")
+    XCTAssertTrue(app.buttons["Local"].exists, "Verified local Qwen 3.8 catalog must be offered.")
     let copilot = app.buttons["Copilot"].firstMatch
     XCTAssertTrue(copilot.waitForExistence(timeout: 5))
     copilot.tap()
@@ -84,6 +85,34 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(queued.waitForExistence(timeout: 10))
     XCTAssertFalse(app.staticTexts["Runtime reset completed"].exists)
     capture("Per-agent diagnostics - explicit queued control", app: app)
+  }
+
+  @MainActor
+  func testLocalModelInitializationSheetConfiguresQuantizationAndQueuesOperation() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("More", in: app)
+    app.staticTexts["Agents"].tap()
+    let atlas = app.staticTexts["Atlas"].firstMatch
+    XCTAssertTrue(atlas.waitForExistence(timeout: 10))
+    atlas.tap()
+    let initShortcut = app.buttons["phone-agent-local-model-init"].firstMatch
+    XCTAssertTrue(initShortcut.waitForExistence(timeout: 10))
+    initShortcut.tap()
+    let confirm = app.buttons["agent-control-confirm"].firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+    XCTAssertTrue(confirm.isEnabled)
+    XCTAssertTrue(app.descendants(matching: .any)["local-model-quantized-toggle"].firstMatch.exists)
+    confirm.tap()
+    let queued = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "local-model-init - queued")
+    ).firstMatch
+    for _ in 0..<6 where !queued.exists { app.swipeUp() }
+    XCTAssertTrue(queued.waitForExistence(timeout: 10))
+    capture("Local model initialization - queued operation", app: app)
   }
 
   override func setUp() async throws {
