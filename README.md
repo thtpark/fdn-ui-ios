@@ -1,8 +1,20 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.9.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.10.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
+
+## Founder AI chat and command confirmation
+
+The primary **Chat** tab (and **More -> AI Chat**) adds direct Founder AI chat on
+iPhone and iPad, consistent with macOS. Founder can configure an OpenAI,
+Anthropic, Google Gemini, or HTTPS-compatible API key stored exclusively in the
+device's Keychain (`WhenUnlockedThisDeviceOnly`), inspect Foundation records,
+navigate screens, filter tasks, open prefilled editors, and execute `agent-cli`
+and typed mutations. Non-destructive commands run automatically; destructive
+actions (`runtimeReset`, `nativeRestart`, `fileDelete`, revoking devices/grants,
+cancelling/archiving tasks, clearing shared notes) pause and require explicit
+in-app confirmation (`Allow & Run` / `Deny`).
 
 ## Local Qwen 3.8 27B models and Founder initialization
 

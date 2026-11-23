@@ -21,10 +21,18 @@ public final class MobileSession {
   @ObservationIgnored private var desiredForeground = false
   @ObservationIgnored private var suspensionTask: Task<Void, Never>?
   @ObservationIgnored private var connectionTask: Task<Void, Never>?
+  public let credentialStore: any MobileChatCredentialStoring
+  @ObservationIgnored private let suppliedChatModelClient: (any ChatModelClient)?
   private let store: PrivateStore
   private let settings: ConnectionSettings
 
-  public init(preview: Bool = false, root: URL? = nil, client: (any AgentCLI)? = nil) {
+  public init(
+    preview: Bool = false,
+    root: URL? = nil,
+    client: (any AgentCLI)? = nil,
+    credentialStore: (any MobileChatCredentialStoring)? = nil,
+    chatModelClient: (any ChatModelClient)? = nil
+  ) {
     self.preview = preview
     let location =
       root
@@ -33,11 +41,29 @@ public final class MobileSession {
           "FoundationPhonePreview-\(UUID().uuidString)")
         : PrivateStore.defaultRoot)
     self.root = location
+    let resolvedCredentials: any MobileChatCredentialStoring =
+      credentialStore
+      ?? (preview ? InMemoryMobileChatCredentialStore() : KeychainMobileChatCredentialStore())
+    self.credentialStore = resolvedCredentials
+    self.suppliedChatModelClient = chatModelClient
     settings = ConnectionSettings(
       executable: "/embedded/FoundationRuntime",
       configuration: location.appendingPathComponent("Runtime/config.json").path)
     store = PrivateStore(root: location.appendingPathComponent("Drafts", isDirectory: true))
-    model = AppModel(preview: preview, settings: settings, privateStore: store, client: client)
+    let resolvedChatClient: (any ChatModelClient)? =
+      chatModelClient ?? (preview ? nil : MobileChatModelClient(credentialStore: resolvedCredentials))
+    let initialModel = AppModel(
+      preview: preview, settings: settings, privateStore: store, client: client,
+      chatModelClient: resolvedChatClient)
+    model = initialModel
+    bindChatNavigation(to: initialModel)
+  }
+
+  private func bindChatNavigation(to target: AppModel) {
+    target.onChatNavigate = { [weak self, weak target] section in
+      guard let self, let target else { return }
+      self.navigation.navigateFromChat(section: section, model: target)
+    }
   }
 
   public var manualAvailable: Bool { foreground && model.manualAvailable }
@@ -104,8 +130,13 @@ public final class MobileSession {
     if let existing = self.runtime { return existing }
     creatingRuntime = nil
     self.runtime = runtime
-    model = AppModel(
-      settings: settings, privateStore: store, client: EmbeddedCLI(runtime: runtime))
+    let liveChatClient: any ChatModelClient =
+      suppliedChatModelClient ?? MobileChatModelClient(credentialStore: credentialStore)
+    let nextModel = AppModel(
+      settings: settings, privateStore: store, client: EmbeddedCLI(runtime: runtime),
+      chatModelClient: liveChatClient)
+    model = nextModel
+    bindChatNavigation(to: nextModel)
     return runtime
   }
 

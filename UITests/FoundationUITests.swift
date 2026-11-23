@@ -115,6 +115,41 @@ final class FoundationUITests: XCTestCase {
     capture("Local model initialization - queued operation", app: app)
   }
 
+  @MainActor
+  func testChatTabExecutesNonDestructiveReadsAndConfirmsDestructiveActions() throws {
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    selectTab("Chat", in: app)
+    let composer = app.descendants(matching: .any)["chat-composer"].firstMatch
+    XCTAssertTrue(composer.waitForExistence(timeout: 10))
+    composer.tap()
+    composer.typeText("Summarize pending inbox messages")
+    let send = app.buttons["chat-send"].firstMatch
+    XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    send.tap()
+    let executed = app.buttons.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Executed actions (2)")
+    ).firstMatch
+    XCTAssertTrue(executed.waitForExistence(timeout: 10))
+    XCTAssertFalse(app.descendants(matching: .any)["chat-confirmation-banner"].firstMatch.exists)
+    capture("Chat - non-destructive reads executed automatically", app: app)
+
+    composer.tap()
+    composer.typeText("Reset Atlas runtime")
+    XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    send.tap()
+    let confirmAllow = app.buttons["chat-confirm-allow"].firstMatch
+    let confirmDeny = app.buttons["chat-confirm-deny"].firstMatch
+    XCTAssertTrue(confirmAllow.waitForExistence(timeout: 10))
+    XCTAssertTrue(confirmDeny.exists)
+    capture("Chat - destructive command confirmation banner", app: app)
+    confirmDeny.tap()
+    XCTAssertTrue(confirmAllow.wait(for: \.exists, toEqual: false, timeout: 5))
+  }
+
   override func setUp() async throws {
     try await super.setUp()
     await MainActor.run { XCUIDevice.shared.orientation = .portrait }
@@ -667,6 +702,15 @@ final class FoundationUITests: XCTestCase {
 
   @MainActor
   private func selectTab(_ title: String, in app: XCUIApplication) {
+    if title == "Notes" {
+      selectTab("More", in: app)
+      let notesLink = app.descendants(matching: .any)["more-open-notes"].firstMatch
+      let fallback = app.staticTexts["Shared notes"].firstMatch
+      let target = notesLink.waitForExistence(timeout: 5) ? notesLink : fallback
+      XCTAssertTrue(target.exists)
+      target.tap()
+      return
+    }
     let tab = app.tabBars.buttons[title].firstMatch
     if tab.waitForExistence(timeout: 3), tab.isHittable {
       tab.tap()

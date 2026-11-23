@@ -213,6 +213,17 @@ public actor EmbeddedCLI: AgentCLI {
     return response
   }
 
+  public func runRead(arguments: [String]) async throws -> CLIResponse {
+    guard let mapped = DirectCLICommand.equivalentReadQuery(arguments: arguments) else {
+      throw CLIFailure(
+        code: "prerequisite",
+        message:
+          "'\(arguments.joined(separator: " "))' is a desktop-only CLI read; use a mobile-supported Foundation query."
+      )
+    }
+    return try await query(mapped)
+  }
+
   public func mutate(_ mutation: Mutation, operationID: String) async throws -> CLIResponse {
     try mutation.validate()
     let response = try await runtime.call(

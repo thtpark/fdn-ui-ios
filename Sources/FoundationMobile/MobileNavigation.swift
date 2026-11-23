@@ -3,17 +3,17 @@ import Observation
 
 enum MobileTab: String, CaseIterable, Identifiable {
   case home = "Home"
+  case chat = "Chat"
   case tasks = "Tasks"
   case inbox = "Inbox"
-  case notes = "Notes"
   case more = "More"
   var id: String { rawValue }
   var symbol: String {
     switch self {
     case .home: "square.grid.2x2"
+    case .chat: "sparkles"
     case .tasks: "checklist"
     case .inbox: "tray"
-    case .notes: "note.text"
     case .more: "ellipsis.circle"
     }
   }
@@ -27,6 +27,7 @@ enum MobileDestination: Hashable {
   case diagnostics
   case agentDiagnostics(String)
   case project(String)
+  case notes
   case connection, proposals, help
   case guide(String)
   case capabilities
@@ -112,6 +113,90 @@ final class MobileNavigation {
     if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
   }
 
+  func navigateFromChat(section: WorkspaceSection, model: AppModel) {
+    switch section {
+    case .overview:
+      tab = .home
+      paths[.home] = []
+    case .chat:
+      tab = .chat
+      paths[.chat] = []
+    case .tasks:
+      tab = .tasks
+      if let id = model.selectedTaskID, !id.isEmpty {
+        paths[.tasks] = [.task(id, list: taskQuery(actorID: model.actor?.id))]
+      } else {
+        paths[.tasks] = []
+      }
+    case .inbox:
+      tab = .inbox
+      if let id = model.selectedMessageID, !id.isEmpty {
+        paths[.inbox] = [.conversation(id, list: inboxQuery(model: model))]
+      } else {
+        paths[.inbox] = []
+      }
+    case .notes:
+      noteScope = model.noteScope
+      if model.noteScope != "company" {
+        noteTargets[model.noteScope] = model.noteTarget
+      }
+      tab = .more
+      paths[.more] = [.notes]
+    case .agents:
+      tab = .more
+      if let id = model.selectedAgentID, !id.isEmpty {
+        paths[.more] = [.records(ReadQuery(.agents), title: "Agents"), .agent(id)]
+      } else {
+        paths[.more] = [.records(ReadQuery(.agents), title: "Agents")]
+      }
+    case .projects:
+      tab = .more
+      if let id = model.selectedProjectID, !id.isEmpty {
+        paths[.more] = [.records(ReadQuery(.projects), title: "Projects"), .project(id)]
+      } else {
+        paths[.more] = [.records(ReadQuery(.projects), title: "Projects")]
+      }
+    case .diagnostics:
+      tab = .more
+      if let id = model.selectedDiagnosticsAgentID, !id.isEmpty {
+        paths[.more] = [.agentDiagnostics(id)]
+      } else {
+        paths[.more] = [.diagnostics]
+      }
+    case .files:
+      tab = .more
+      paths[.more] = [.files]
+    case .publications:
+      tab = .more
+      paths[.more] = [.publications]
+    case .activity:
+      tab = .more
+      paths[.more] = [.records(ReadQuery(.events), title: "Shared activity")]
+    case .knowledge:
+      tab = .more
+      paths[.more] = [.records(ReadQuery(.knowledge), title: "Private to this iPhone")]
+    case .devices:
+      tab = .more
+      paths[.more] = [.records(ReadQuery(.devices), title: "Founder devices")]
+    case .sessions:
+      tab = .more
+      paths[.more] = [.records(ReadQuery(.sessions), title: "Session metadata")]
+    case .help:
+      tab = .more
+      paths[.more] = [.help]
+    case .connection:
+      tab = .more
+      paths[.more] = [.connection]
+    case .reference:
+      if let reference = model.selectedReference {
+        openReference(reference)
+      }
+    case .workspaces, .providers:
+      tab = .more
+      paths[.more] = [.capabilities]
+    }
+  }
+
   subscript(path tab: MobileTab) -> [MobileDestination] {
     get { paths[tab] ?? [] }
     set { paths[tab] = newValue }
@@ -169,6 +254,8 @@ final class MobileNavigation {
         return MobileScreen(section: .diagnostics, queries: [])
       case .project(let id):
         return MobileScreen(section: .projects, queries: [ReadQuery(.project, id: id)])
+      case .notes:
+        return MobileScreen(section: .notes, queries: noteQuery.map { [$0] } ?? [])
       case .reference(let reference):
         return MobileScreen(section: .reference, queries: [reference.query])
       case .connection: return MobileScreen(section: .connection, queries: [])
@@ -182,10 +269,10 @@ final class MobileNavigation {
     }
     switch tab {
     case .home: return MobileScreen(section: .overview, queries: [])
+    case .chat: return MobileScreen(section: .chat, queries: [])
     case .tasks:
       return MobileScreen(section: .tasks, queries: [taskQuery(actorID: model.actor?.id)])
     case .inbox: return MobileScreen(section: .inbox, queries: [inboxQuery(model: model)])
-    case .notes: return MobileScreen(section: .notes, queries: noteQuery.map { [$0] } ?? [])
     case .more: return MobileScreen(section: .diagnostics, queries: [])
     }
   }

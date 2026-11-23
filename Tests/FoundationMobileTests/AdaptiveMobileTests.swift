@@ -331,6 +331,67 @@ struct AdaptiveMobileTests {
     try FileManager.default.removeItem(at: root)
   }
 
+  @Test
+  func chatTabSyncsNavigationRunsNonDestructiveReadsAndConfirmsDestructiveMutations() async throws {
+    #expect(MobileTab.allCases.map(\.rawValue) == ["Home", "Chat", "Tasks", "Inbox", "More"])
+
+    let credStore = InMemoryMobileChatCredentialStore()
+    let mobileClient = MobileChatModelClient(credentialStore: credStore)
+    let beforeSave = await mobileClient.discoverProviders(
+      cli: PreviewCLI(), settings: .init(executable: "/embedded"))
+    #expect(beforeSave.allSatisfy { !$0.ready })
+    try credStore.save(
+      MobileChatProviderConfig(providerID: "openai", apiKey: "sk-fixture", customModel: "gpt-4.1"))
+    let afterSave = await mobileClient.discoverProviders(
+      cli: PreviewCLI(), settings: .init(executable: "/embedded"))
+    #expect(afterSave.first(where: { $0.id == "openai" })?.ready == true)
+
+    let root = try fixtureDirectory()
+    let session = MobileSession(preview: true, root: root)
+    await session.activate()
+    session.navigation.tab = .chat
+    #expect(session.navigation.screen(model: session.model).section == .chat)
+
+    // 1. Non-destructive multi-step read executes automatically without confirmation.
+    await session.model.sendChatPrompt("Summarize pending inbox messages and tasks")
+    #expect(session.model.pendingChatConfirmation == nil)
+    let firstTurn = try #require(session.model.selectedChat?.turns.last)
+    #expect(firstTurn.state == .completed)
+    #expect(firstTurn.actions.count == 2)
+    #expect(firstTurn.actions.allSatisfy { $0.state == "succeeded" })
+
+    // 2. Destructive runtimeReset pauses for confirmation; denying skips execution.
+    let denyTask = Task { await session.model.sendChatPrompt("Reset Atlas runtime") }
+    for _ in 0..<50 where session.model.pendingChatConfirmation == nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(session.model.pendingChatConfirmation != nil)
+    session.model.resolveChatConfirmation(approved: false)
+    await denyTask.value
+    #expect(session.model.selectedChat?.turns.last?.actions.first?.state == "declined")
+    #expect(session.model.proposals.isEmpty)
+
+    // 3. Approving executes the destructive mutation.
+    let allowTask = Task { await session.model.sendChatPrompt("Reset Atlas runtime") }
+    for _ in 0..<50 where session.model.pendingChatConfirmation == nil {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    session.model.resolveChatConfirmation(approved: true)
+    await allowTask.value
+    #expect(session.model.selectedChat?.turns.last?.actions.first?.state == "succeeded")
+    #expect(session.model.proposals.contains { $0.mutation.kind == .runtimeReset })
+
+    // 4. Chat navigation callback syncs MobileNavigation tab and path.
+    session.model.selectedTaskID = PreviewIDs.task
+    session.model.section = .tasks
+    session.model.onChatNavigate?(.tasks)
+    #expect(session.navigation.tab == .tasks)
+    #expect(session.navigation[path: .tasks].count == 1)
+
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
   private func fixtureDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "FoundationAdaptiveTests-\(UUID().uuidString)")

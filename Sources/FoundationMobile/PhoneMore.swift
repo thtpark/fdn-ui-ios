@@ -8,8 +8,18 @@
     @State private var sharing = false
     var body: some View {
       List {
+        if session.model.actor?.founder == true {
+          Button {
+            session.navigation.tab = .chat
+          } label: {
+            Label("AI Chat", systemImage: "sparkles")
+          }
+          .accessibilityIdentifier("more-open-chat")
+        }
         NavigationLink("Agent diagnostics", value: MobileDestination.diagnostics)
         Section("Shared Foundation") {
+          NavigationLink("Shared notes", value: MobileDestination.notes)
+            .accessibilityIdentifier("more-open-notes")
           if session.model.actor?.founder == true {
             Button("Live terminal & screen sharing") { sharing = true }
               .disabled(!session.model.connected)

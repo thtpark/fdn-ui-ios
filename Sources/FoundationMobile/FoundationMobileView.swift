@@ -131,6 +131,7 @@
                 .padding(20)
               }.navigationTitle("Agent diagnostics").navigationBarTitleDisplayMode(.inline)
             case .project(let id): PhoneProject(session: session, id: id)
+            case .notes: PhoneNotes(session: session)
             case .reference(let reference):
               EntityRecordContent(model: session.model, reference: reference)
                 .navigationTitle(reference.kind.title).navigationBarTitleDisplayMode(.inline)
@@ -149,9 +150,9 @@
     @ViewBuilder private func destination(_ tab: MobileTab) -> some View {
       switch tab {
       case .home: PhoneHome(session: session)
+      case .chat: PhoneChat(session: session)
       case .tasks: PhoneTasks(session: session)
       case .inbox: PhoneInbox(session: session)
-      case .notes: PhoneNotes(session: session)
       case .more: PhoneMore(session: session)
       }
     }
@@ -216,6 +217,15 @@
           if let error = model.watchError { PhoneError(text: error) }
           if model.connected {
             PhoneActionRow {
+              if model.actor?.founder == true {
+                Button {
+                  session.navigation.tab = .chat
+                } label: {
+                  Label("AI Chat", systemImage: "sparkles").frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("home-open-chat")
+              }
               PhoneAction(
                 title: "New message", symbol: "square.and.pencil", session: session,
                 request: .init(.message))
