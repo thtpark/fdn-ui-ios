@@ -388,11 +388,12 @@ asserted; fresh-key recovery, revocation or a changed prepared request/profile
 invalidates the corresponding setup. Actual device enrollment/signing requires
 separate authorization and evidence.
 
-The host runs only while active. Inactive/background/locked transitions lock
-human publishing, flush drafts where possible, cancel owned calls and close the
-owner/observation connection. OS suspension/kill can interrupt cleanup: retained
-exact proposals and server expiry remain authoritative. No background mode,
-APNs relay, permanent delivery or forced desktop-health update is promised.
+While the app remains open in the background, active chat turns and in-flight
+operations continue running using iOS background execution (`processing`,
+`fetch`, `audio` keepalive during active work, and `BGTaskScheduler`) while
+passive message read acknowledgements pause until foregrounded and drafts are
+flushed locally. Explicit disconnect or app termination closes the runtime
+cleanly; retained exact proposals and server expiry remain authoritative.
 
 ## Verification and evidence limits
 

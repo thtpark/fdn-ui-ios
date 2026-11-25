@@ -37,12 +37,30 @@ public struct KeychainMobileChatCredentialStore: MobileChatCredentialStoring {
       kSecAttrService as String: service,
       kSecAttrAccount as String: providerID,
       kSecReturnData as String: true,
+      kSecReturnAttributes as String: true,
       kSecMatchLimit as String: kSecMatchLimitOne,
     ]
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
-    guard status == errSecSuccess, let data = item as? Data else { return nil }
-    return try? JSONDecoder().decode(MobileChatProviderConfig.self, from: data)
+    guard status == errSecSuccess else { return nil }
+    let data: Data?
+    let accessible: String?
+    if let dict = item as? [String: Any] {
+      data = dict[kSecValueData as String] as? Data
+      accessible = dict[kSecAttrAccessible as String] as? String
+    } else {
+      data = item as? Data
+      accessible = nil
+    }
+    guard let data,
+      let decoded = try? JSONDecoder().decode(MobileChatProviderConfig.self, from: data)
+    else { return nil }
+    if let accessible,
+      accessible != (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+    {
+      try? save(decoded)
+    }
+    return decoded
   }
 
   public func save(_ config: MobileChatProviderConfig) throws {
@@ -58,7 +76,7 @@ public struct KeychainMobileChatCredentialStore: MobileChatCredentialStoring {
       kSecAttrService as String: service,
       kSecAttrAccount as String: config.providerID,
       kSecValueData as String: data,
-      kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
     ]
     let status = SecItemAdd(addQuery as CFDictionary, nil)
     guard status == errSecSuccess else {
@@ -108,12 +126,21 @@ public struct MobileChatModelClient: ChatModelClient {
   public let credentialStore: any MobileChatCredentialStoring
   private let urlSession: URLSession
 
+  private static let defaultURLSession: URLSession = {
+    let config = URLSessionConfiguration.default
+    config.waitsForConnectivity = true
+    config.shouldUseExtendedBackgroundIdleMode = true
+    config.networkServiceType = .responsiveData
+    config.timeoutIntervalForResource = 300
+    return URLSession(configuration: config)
+  }()
+
   public init(
     credentialStore: any MobileChatCredentialStoring = KeychainMobileChatCredentialStore(),
-    urlSession: URLSession = .shared
+    urlSession: URLSession? = nil
   ) {
     self.credentialStore = credentialStore
-    self.urlSession = urlSession
+    self.urlSession = urlSession ?? Self.defaultURLSession
   }
 
   public static func defaultModels(for providerID: String) -> [String] {
@@ -123,7 +150,9 @@ public struct MobileChatModelClient: ChatModelClient {
     case "anthropic":
       return ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"]
     case "gemini":
-      return ["gemini-2.5-pro", "gemini-2.5-flash"]
+      return [
+        "gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.1-pro-preview", "gemini-3-flash-preview",
+      ]
     case "openai-compatible":
       return ["gpt-4.1", "qwen3.8:27b-q8_0"]
     default:
@@ -183,10 +212,6 @@ public struct MobileChatModelClient: ChatModelClient {
         code: "prerequisite",
         message: "Configure a valid API key for \(provider.displayName) in Provider settings.")
     }
-    guard Data(prompt.utf8).count <= 512 * 1024 else {
-      throw CLIFailure.invalid("The chat prompt exceeded the 512 KiB safety budget.")
-    }
-
     let chosenModel =
       !model.isEmpty
       ? model
@@ -198,6 +223,13 @@ public struct MobileChatModelClient: ChatModelClient {
         of: "^[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,255}$", options: .regularExpression) != nil
     else {
       throw CLIFailure.invalid("Choose a valid model identifier.")
+    }
+
+    let contextWindow = ChatModelContextWindow.resolve(providerID: provider.id, model: chosenModel)
+    guard Data(prompt.utf8).count <= contextWindow.maxPromptBytes else {
+      throw CLIFailure.invalid(
+        "The chat prompt exceeded the \(contextWindow.maxPromptBytes / (1024 * 1024)) MiB context limit for \(provider.displayName)."
+      )
     }
 
     let endpointString =
@@ -242,7 +274,7 @@ public struct MobileChatModelClient: ChatModelClient {
       request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
       let body: JSONValue = .object([
         "model": .string(chosenModel),
-        "max_tokens": .integer(4096),
+        "max_tokens": .integer(Int64(contextWindow.maxOutputTokens)),
         "messages": .array([
           .object(["role": .string("user"), "content": .string(prompt)])
         ]),
@@ -277,7 +309,8 @@ public struct MobileChatModelClient: ChatModelClient {
           ])
         ]),
         "generationConfig": .object([
-          "responseMimeType": .string("application/json")
+          "responseMimeType": .string("application/json"),
+          "maxOutputTokens": .integer(Int64(contextWindow.maxOutputTokens)),
         ]),
       ])
       request.httpBody = try body.encoded()
@@ -310,10 +343,23 @@ public struct MobileChatModelClient: ChatModelClient {
   }
 
   private func send(_ request: URLRequest, providerName: String) async throws -> Data {
-    let (data, response) = try await urlSession.data(for: request)
-    guard data.count <= 2 * 1024 * 1024 else {
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await urlSession.data(for: request)
+    } catch {
+      try Task.checkCancellation()
+      if Self.isTransientBackgroundSocketInterruption(error) {
+        try await Task.sleep(for: .milliseconds(400))
+        try Task.checkCancellation()
+        (data, response) = try await urlSession.data(for: request)
+      } else {
+        throw error
+      }
+    }
+    guard data.count <= 16 * 1024 * 1024 else {
       throw CLIFailure(
-        code: "provider-failed", message: "\(providerName) response exceeded 2 MiB.")
+        code: "provider-failed", message: "\(providerName) response exceeded 16 MiB.")
     }
     guard let http = response as? HTTPURLResponse else {
       throw CLIFailure(code: "transport", message: "\(providerName) returned an invalid response.")
@@ -324,5 +370,22 @@ public struct MobileChatModelClient: ChatModelClient {
         message: "\(providerName) HTTP \(http.statusCode) error during chat completion.")
     }
     return data
+  }
+
+  private static func isTransientBackgroundSocketInterruption(_ error: any Error) -> Bool {
+    if let urlError = error as? URLError {
+      switch urlError.code {
+      case .networkConnectionLost, .notConnectedToInternet, .timedOut,
+        .cannotConnectToHost, .dnsLookupFailed:
+        return true
+      default:
+        break
+      }
+    }
+    let nsError = error as NSError
+    if nsError.domain == NSPOSIXErrorDomain && [53, 54, 57, 60].contains(nsError.code) {
+      return true
+    }
+    return false
   }
 }

@@ -392,6 +392,76 @@ struct AdaptiveMobileTests {
     try FileManager.default.removeItem(at: root)
   }
 
+  @Test
+  func backgroundingDoesNotCancelInFlightChatAndGeminiAcceptsLargePrompts() async throws {
+    let root = try fixtureDirectory()
+    let slowChat = SlowChatModelClient()
+    let credStore = InMemoryMobileChatCredentialStore(initial: [
+      MobileChatProviderConfig(providerID: "gemini", apiKey: "gemini-fixture-key")
+    ])
+    let session = MobileSession(
+      preview: true, root: root, credentialStore: credStore, chatModelClient: slowChat)
+    await session.activate()
+    #expect(session.foreground)
+    #expect(session.model.connected)
+
+    // Start a multi-step chat turn and move the app through inactive -> background mid-flight.
+    let chatTask = Task {
+      await session.model.sendChatPrompt("Summarize pending inbox messages and tasks")
+    }
+    await slowChat.waitUntilStarted()
+    session.enterInactive()
+    await session.enterBackground()
+    #expect(!session.foreground)
+    #expect(session.backgrounded)
+    #expect(session.model.connected)
+    #expect(!session.model.sceneForeground)
+
+    // Passive message read acknowledgements remain suppressed while backgrounded.
+    if let incoming = session.model.resource(ReadQuery(.inbox)).items.first,
+      let id = incoming["id"]?.string
+    {
+      await session.model.acknowledgeDisplayedMessage(incoming)
+      #expect(session.model.resource(ReadQuery(.message, id: id)).value?["read_at"] == nil)
+    }
+
+    // Complete the chat while still in the background and verify it finishes as .completed (not .cancelled).
+    await slowChat.releaseCompletion()
+    await chatTask.value
+    let finishedTurn = try #require(session.model.selectedChat?.turns.last)
+    #expect(finishedTurn.state == .completed)
+    #expect(finishedTurn.assistantReply.contains("Completed"))
+
+    // Return to foreground seamlessly without losing connection or chat state.
+    await session.activate()
+    #expect(session.foreground)
+    #expect(!session.backgrounded)
+    #expect(session.model.connected)
+    #expect(session.model.sceneForeground)
+    #expect(session.model.selectedChat?.turns.last?.state == .completed)
+
+    // Verify Gemini model client accepts > 512 KiB prompts and configures 65,536 maxOutputTokens.
+    let recorder = InterceptingURLProtocol.shared
+    recorder.reset()
+    let urlConfig = URLSessionConfiguration.ephemeral
+    urlConfig.protocolClasses = [InterceptingURLProtocol.self]
+    let geminiClient = MobileChatModelClient(
+      credentialStore: credStore, urlSession: URLSession(configuration: urlConfig))
+    let largePrompt = String(repeating: "G", count: 700 * 1024)
+    let geminiProvider = ChatProviderOption(
+      id: "gemini", version: "https",
+      path: "https://generativelanguage.googleapis.com/v1beta",
+      authentication: "authenticated", models: ["gemini-2.5-pro"])
+    let geminiReply = try await geminiClient.complete(
+      prompt: largePrompt, provider: geminiProvider, model: "gemini-2.5-pro", timeout: 30)
+    #expect(geminiReply.contains("Gemini large prompt ok"))
+    #expect(recorder.lastBodySize > 700 * 1024)
+    #expect(recorder.lastBodyText.contains("\"maxOutputTokens\":65536"))
+
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
   private func fixtureDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "FoundationAdaptiveTests-\(UUID().uuidString)")
@@ -473,4 +543,99 @@ private actor DelayedCloseCLI: AgentCLI {
     pendingClose?.resume()
     pendingClose = nil
   }
+}
+
+private actor SlowChatModelClient: ChatModelClient {
+  private var started = false
+  private var gateOpened = false
+  private var startWaiter: CheckedContinuation<Void, Never>?
+  private var gateWaiter: CheckedContinuation<Void, Never>?
+
+  func discoverProviders(cli: any AgentCLI, settings: ConnectionSettings) async
+    -> [ChatProviderOption]
+  {
+    [
+      ChatProviderOption(
+        id: "gemini", version: "https", path: "https://generativelanguage.googleapis.com/v1beta",
+        authentication: "authenticated", models: ["gemini-2.5-pro"])
+    ]
+  }
+
+  func complete(
+    prompt: String, provider: ChatProviderOption, model: String, timeout: Int
+  ) async throws -> String {
+    if !started {
+      started = true
+      startWaiter?.resume()
+      startWaiter = nil
+    }
+    if !gateOpened {
+      await withCheckedContinuation { gateWaiter = $0 }
+    }
+    try Task.checkCancellation()
+    if !prompt.contains("EXECUTED_STEP_OBSERVATIONS_JSON") {
+      return #"{"reply":"Reading inbox...","actions":[{"type":"read","query_kind":"inbox"}]}"#
+    }
+    return #"{"reply":"Completed background chat turn without cancellation.","actions":[]}"#
+  }
+
+  func waitUntilStarted() async {
+    if started { return }
+    await withCheckedContinuation { startWaiter = $0 }
+  }
+
+  func releaseCompletion() {
+    gateOpened = true
+    gateWaiter?.resume()
+    gateWaiter = nil
+  }
+}
+
+private final class InterceptingURLProtocol: URLProtocol, @unchecked Sendable {
+  static let shared = InterceptingURLProtocol()
+  private let lock = NSLock()
+  private var _lastBodySize = 0
+  private var _lastBodyText = ""
+
+  var lastBodySize: Int { lock.withLock { _lastBodySize } }
+  var lastBodyText: String { lock.withLock { _lastBodyText } }
+
+  func reset() {
+    lock.withLock {
+      _lastBodySize = 0
+      _lastBodyText = ""
+    }
+  }
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    var bodyData = request.httpBody ?? Data()
+    if bodyData.isEmpty, let stream = request.httpBodyStream {
+      stream.open()
+      var buffer = [UInt8](repeating: 0, count: 65_536)
+      while stream.hasBytesAvailable {
+        let read = stream.read(&buffer, maxLength: buffer.count)
+        if read <= 0 { break }
+        bodyData.append(buffer, count: read)
+      }
+      stream.close()
+    }
+    Self.shared.lock.withLock {
+      Self.shared._lastBodySize = bodyData.count
+      Self.shared._lastBodyText = String(decoding: bodyData.suffix(2048), as: UTF8.self)
+    }
+    let responseJSON =
+      #"{"candidates":[{"content":{"parts":[{"text":"{\"reply\":\"Gemini large prompt ok\",\"actions\":[]}"}]}}]}"#
+    let response = HTTPURLResponse(
+      url: request.url ?? URL(string: "https://example.com")!,
+      statusCode: 200, httpVersion: "HTTP/1.1",
+      headerFields: ["Content-Type": "application/json"])!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(responseJSON.utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
+
+  override func stopLoading() {}
 }

@@ -2,13 +2,23 @@ import Foundation
 import FoundationCore
 import Observation
 
+#if os(iOS)
+  import AVFAudio
+  import BackgroundTasks
+  import UIKit
+#endif
+
 @MainActor @Observable
 public final class MobileSession {
+  public static let backgroundChatTaskIdentifier = "works.fdn.mobile.chat-processing"
+  public static let backgroundRefreshTaskIdentifier = "works.fdn.mobile.refresh"
+
   public private(set) var model: AppModel
   public let preview: Bool
   public let root: URL
   let navigation = MobileNavigation()
   public private(set) var foreground = false
+  public private(set) var backgrounded = false
   public private(set) var busy = false
   public private(set) var runtimeStatus: JSONValue?
   public var setupError: String?
@@ -21,6 +31,9 @@ public final class MobileSession {
   @ObservationIgnored private var desiredForeground = false
   @ObservationIgnored private var suspensionTask: Task<Void, Never>?
   @ObservationIgnored private var connectionTask: Task<Void, Never>?
+  #if os(iOS)
+    @ObservationIgnored private let backgroundKeepalive = MobileBackgroundKeepalive()
+  #endif
   public let credentialStore: any MobileChatCredentialStoring
   @ObservationIgnored private let suppliedChatModelClient: (any ChatModelClient)?
   private let store: PrivateStore
@@ -51,7 +64,8 @@ public final class MobileSession {
       configuration: location.appendingPathComponent("Runtime/config.json").path)
     store = PrivateStore(root: location.appendingPathComponent("Drafts", isDirectory: true))
     let resolvedChatClient: (any ChatModelClient)? =
-      chatModelClient ?? (preview ? nil : MobileChatModelClient(credentialStore: resolvedCredentials))
+      chatModelClient
+      ?? (preview ? nil : MobileChatModelClient(credentialStore: resolvedCredentials))
     let initialModel = AppModel(
       preview: preview, settings: settings, privateStore: store, client: client,
       chatModelClient: resolvedChatClient)
@@ -64,6 +78,21 @@ public final class MobileSession {
       guard let self, let target else { return }
       self.navigation.navigateFromChat(section: section, model: target)
     }
+    target.onBackgroundWorkChanged = { [weak self] active in
+      guard let self else { return }
+      #if os(iOS)
+        self.backgroundKeepalive.update(
+          backgrounded: self.backgrounded,
+          connected: self.model.connected,
+          hasActiveWork: active)
+      #endif
+    }
+  }
+
+  public static func registerBackgroundTasksIfNeeded() {
+    #if os(iOS)
+      MobileBackgroundKeepalive.registerBackgroundTasksIfNeeded()
+    #endif
   }
 
   public var manualAvailable: Bool { foreground && model.manualAvailable }
@@ -142,6 +171,7 @@ public final class MobileSession {
 
   public func activate() async {
     desiredForeground = true
+    backgrounded = false
     await suspensionTask?.value
     await connectionTask?.value
     guard desiredForeground else { return }
@@ -149,7 +179,53 @@ public final class MobileSession {
       foreground = true
       phaseGeneration = UUID()
     }
-    if !model.connected, preview || desiredConnection { await connect() }
+    model.sceneForeground = true
+    #if os(iOS)
+      backgroundKeepalive.update(
+        backgrounded: false,
+        connected: model.connected,
+        hasActiveWork: model.hasActiveBackgroundWork)
+    #endif
+    if model.connected {
+      if !preview, let runtime {
+        let status = try? await runtime.status()
+        let isReady =
+          status?["ready"]?.boolean == true || status?["state"]?.string == "active"
+        if let status { runtimeStatus = status }
+        if !isReady && !model.hasActiveBackgroundWork {
+          _ = await model.shutdown()
+          await connect()
+          return
+        }
+      }
+      await model.refreshCurrent()
+    } else if preview || desiredConnection {
+      await connect()
+    }
+  }
+
+  public func enterInactive() {
+    model.sceneForeground = false
+    #if os(iOS)
+      backgroundKeepalive.update(
+        backgrounded: backgrounded,
+        connected: model.connected,
+        hasActiveWork: model.hasActiveBackgroundWork)
+    #endif
+  }
+
+  public func enterBackground() async {
+    desiredForeground = false
+    foreground = false
+    backgrounded = true
+    model.sceneForeground = false
+    #if os(iOS)
+      backgroundKeepalive.update(
+        backgrounded: true,
+        connected: model.connected,
+        hasActiveWork: model.hasActiveBackgroundWork)
+    #endif
+    _ = await model.flushDrafts()
   }
 
   public func connect() async {
@@ -170,6 +246,7 @@ public final class MobileSession {
     do {
       if preview {
         model.setVisible(true)
+        model.sceneForeground = foreground
         await model.connect()
       } else {
         let native = try await native()
@@ -186,6 +263,7 @@ public final class MobileSession {
           throw CancellationError()
         }
         model.setVisible(true)
+        model.sceneForeground = foreground
         await model.connect()
         guard model.connected, model.actor?.founder == true else {
           let reason = model.connectionError ?? "This is not an active Founder device."
@@ -203,6 +281,11 @@ public final class MobileSession {
   public func suspend() async {
     desiredForeground = false
     foreground = false
+    backgrounded = false
+    model.sceneForeground = false
+    #if os(iOS)
+      backgroundKeepalive.stopAll()
+    #endif
     phaseGeneration = UUID()
     await stopForeground()
   }
@@ -298,3 +381,159 @@ public final class MobileSession {
     runtime = nil
   }
 }
+
+#if os(iOS)
+  @MainActor
+  final class MobileBackgroundKeepalive {
+    nonisolated(unsafe) private static var registered = false
+    private static let registerLock = NSLock()
+
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var audioEngine: AVAudioEngine?
+    private var playerNode: AVAudioPlayerNode?
+    private var keepingAudioAlive = false
+
+    static func registerBackgroundTasksIfNeeded() {
+      let shouldRegister = registerLock.withLock { () -> Bool in
+        if registered { return false }
+        guard
+          let permitted = Bundle.main.object(
+            forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String],
+          !permitted.isEmpty
+        else {
+          return false
+        }
+        registered = true
+        return true
+      }
+      guard shouldRegister else { return }
+
+      _ = BGTaskScheduler.shared.register(
+        forTaskWithIdentifier: MobileSession.backgroundChatTaskIdentifier,
+        using: nil
+      ) { task in
+        task.expirationHandler = {
+          task.setTaskCompleted(success: false)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+          task.setTaskCompleted(success: true)
+        }
+      }
+
+      _ = BGTaskScheduler.shared.register(
+        forTaskWithIdentifier: MobileSession.backgroundRefreshTaskIdentifier,
+        using: nil
+      ) { task in
+        task.expirationHandler = {
+          task.setTaskCompleted(success: false)
+        }
+        task.setTaskCompleted(success: true)
+      }
+    }
+
+    func update(backgrounded: Bool, connected: Bool, hasActiveWork: Bool) {
+      if hasActiveWork || (backgrounded && connected) {
+        beginAssertionIfNeeded()
+      } else {
+        endAssertionIfNeeded()
+      }
+
+      if backgrounded && hasActiveWork {
+        scheduleBackgroundProcessingIfPermitted()
+        startSilentAudioKeepaliveIfNeeded()
+      } else {
+        stopSilentAudioKeepalive()
+        if !backgrounded && !hasActiveWork {
+          endAssertionIfNeeded()
+        }
+      }
+    }
+
+    func stopAll() {
+      stopSilentAudioKeepalive()
+      endAssertionIfNeeded()
+    }
+
+    private func beginAssertionIfNeeded() {
+      guard backgroundTaskID == .invalid else { return }
+      let app = UIApplication.shared
+      var taskID: UIBackgroundTaskIdentifier = .invalid
+      taskID = app.beginBackgroundTask(withName: "works.fdn.mobile.execution") { [weak self] in
+        Task { @MainActor in
+          guard let self else {
+            if taskID != .invalid { app.endBackgroundTask(taskID) }
+            return
+          }
+          if self.backgroundTaskID == taskID {
+            app.endBackgroundTask(taskID)
+            self.backgroundTaskID = .invalid
+          } else if taskID != .invalid {
+            app.endBackgroundTask(taskID)
+          }
+        }
+      }
+      backgroundTaskID = taskID
+    }
+
+    private func endAssertionIfNeeded() {
+      guard backgroundTaskID != .invalid else { return }
+      let id = backgroundTaskID
+      backgroundTaskID = .invalid
+      UIApplication.shared.endBackgroundTask(id)
+    }
+
+    private func scheduleBackgroundProcessingIfPermitted() {
+      guard
+        let permitted = Bundle.main.object(
+          forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String],
+        permitted.contains(MobileSession.backgroundChatTaskIdentifier)
+      else { return }
+      let request = BGProcessingTaskRequest(
+        identifier: MobileSession.backgroundChatTaskIdentifier)
+      request.requiresNetworkConnectivity = true
+      request.requiresExternalPower = false
+      try? BGTaskScheduler.shared.submit(request)
+    }
+
+    private func startSilentAudioKeepaliveIfNeeded() {
+      guard !keepingAudioAlive else { return }
+      do {
+        let audioSession = AVAudioSession.sharedInstance()
+        try audioSession.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+        try audioSession.setActive(true, options: [])
+
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 8_000, channels: 1),
+          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_000)
+        else { return }
+        buffer.frameLength = 8_000
+        if let channel = buffer.floatChannelData?[0] {
+          channel.initialize(repeating: 0, count: 8_000)
+        }
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        engine.mainMixerNode.outputVolume = 0
+        try engine.start()
+        player.scheduleBuffer(buffer, at: nil, options: .loops)
+        player.play()
+        audioEngine = engine
+        playerNode = player
+        keepingAudioAlive = true
+      } catch {
+        keepingAudioAlive = false
+      }
+    }
+
+    private func stopSilentAudioKeepalive() {
+      guard keepingAudioAlive || audioEngine != nil else { return }
+      playerNode?.stop()
+      audioEngine?.stop()
+      playerNode = nil
+      audioEngine = nil
+      keepingAudioAlive = false
+      try? AVAudioSession.sharedInstance().setActive(
+        false, options: [.notifyOthersOnDeactivation])
+    }
+  }
+#endif

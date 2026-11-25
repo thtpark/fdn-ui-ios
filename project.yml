@@ -50,6 +50,13 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: Connect directly to your configured Foundation host using pinned SSH and mutual TLS.
+        UIBackgroundModes:
+          - processing
+          - fetch
+          - audio
+        BGTaskSchedulerPermittedIdentifiers:
+          - works.fdn.mobile.chat-processing
+          - works.fdn.mobile.refresh
     entitlements:
       path: .build/Foundation.entitlements
       properties:

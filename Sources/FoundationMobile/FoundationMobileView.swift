@@ -63,14 +63,23 @@
       .task { if phase == .active { await session.activate() } }
       .onChange(of: phase) { _, value in
         Task {
-          if value == .active { await session.activate() } else { await session.suspend() }
+          switch value {
+          case .active:
+            await session.activate()
+          case .inactive:
+            session.enterInactive()
+          case .background:
+            await session.enterBackground()
+          @unknown default:
+            break
+          }
         }
       }
       .onReceive(
         NotificationCenter.default.publisher(
           for: UIApplication.protectedDataWillBecomeUnavailableNotification)
       ) { _ in
-        Task { await session.suspend() }
+        session.enterInactive()
       }
       .entityLinks(model: model) { session.navigation.openReference($0) }
     }

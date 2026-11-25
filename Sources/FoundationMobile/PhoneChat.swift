@@ -374,9 +374,11 @@
           )
           .accessibilityIdentifier("chat-send")
         }
-        Text("Non-destructive commands run automatically; destructive commands ask for confirmation.")
-          .font(.caption2)
-          .foregroundStyle(.secondary)
+        Text(
+          "Non-destructive commands run automatically; destructive commands ask for confirmation."
+        )
+        .font(.caption2)
+        .foregroundStyle(.secondary)
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 10)
@@ -494,8 +496,10 @@
       NavigationStack {
         List {
           if filtered.isEmpty {
-            Text(session.model.chats.isEmpty ? "No saved chats on this iPhone." : "No matching chats.")
-              .foregroundStyle(.secondary)
+            Text(
+              session.model.chats.isEmpty ? "No saved chats on this iPhone." : "No matching chats."
+            )
+            .foregroundStyle(.secondary)
           }
           ForEach(filtered) { chat in
             Button {

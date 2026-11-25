@@ -78,9 +78,9 @@
         if let status = session.runtimeStatus {
           Section { PhoneRecord(value: status, title: "Actual local foreground state") }
         }
-        Section("While inactive") {
+        Section("While in the background") {
           Text(
-            "Connections close while inactive or backgrounded. Drafts and exact unresolved proposals are retained; no inference, native control or uncertain write is automatically retried."
+            "Active chats and operations continue running in the background while the app remains open. Passive read acknowledgements pause until foregrounded; drafts and unresolved proposals are retained without retrying uncertain writes."
           )
         }
       }.navigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
