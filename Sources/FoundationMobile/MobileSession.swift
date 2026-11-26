@@ -198,6 +198,7 @@ public final class MobileSession {
           return
         }
       }
+      model.ensureObserving()
       await model.refreshCurrent()
     } else if preview || desiredConnection {
       await connect()

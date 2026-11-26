@@ -462,6 +462,52 @@ struct AdaptiveMobileTests {
     try FileManager.default.removeItem(at: root)
   }
 
+  @Test
+  func liveScreenAutoRefreshesOnExternalUpdatesWithoutLeavingPage() async throws {
+    let root = try fixtureDirectory()
+    let preview = PreviewCLI()
+    let session = MobileSession(preview: true, root: root, client: preview)
+    await session.activate()
+    session.navigation.tab = .tasks
+    session.navigation.taskMine = false
+    let listQuery = session.navigation.taskQuery(actorID: session.model.actor?.id)
+    session.navigation[path: .tasks] = [.task(PreviewIDs.task, list: listQuery)]
+    await session.show(session.navigation.screen(model: session.model))
+
+    for _ in 0..<50 where !session.model.observingReady {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(session.model.observingReady)
+
+    let detailQuery = ReadQuery(.task, id: PreviewIDs.task)
+    let rev = try #require(session.model.resource(detailQuery).value?["revision"]?.integer)
+    _ = try await preview.mutate(
+      Mutation(
+        .taskChange, target: PreviewIDs.task,
+        body: .object([
+          "kind": .string("edit"),
+          "title": .string("Live refreshed mobile task"),
+          "reason": .string("External update while viewing task detail"),
+        ]),
+        revision: rev),
+      operationID: "mobile_external_live_update")
+
+    for _ in 0..<50
+    where session.model.resource(detailQuery).value?["title"]?.string
+      != "Live refreshed mobile task"
+    {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(
+      session.model.resource(detailQuery).value?["title"]?.string == "Live refreshed mobile task")
+    #expect(
+      session.model.resource(listQuery).items.first(where: { $0.id == PreviewIDs.task })?["title"]?
+        .string == "Live refreshed mobile task")
+
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
   private func fixtureDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "FoundationAdaptiveTests-\(UUID().uuidString)")

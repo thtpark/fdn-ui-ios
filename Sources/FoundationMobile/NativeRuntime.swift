@@ -242,20 +242,26 @@ public actor EmbeddedCLI: AgentCLI {
 
   public func observations() -> AsyncThrowingStream<ObservationEvent, any Error> {
     continuation?.finish()
-    reader?.cancel()
-    generation = UUID()
-    streamID = nil
+    continuation = nil
     let token = generation
     return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(32)) { continuation in
       self.continuation = continuation
-      reader = Task { [weak self] in
-        guard let self else { return }
-        await self.readFrames(token)
+      if self.reader == nil {
+        self.streamID = nil
+        self.reader = Task { [weak self] in
+          guard let self else { return }
+          await self.readFrames(token)
+        }
+      } else if self.streamID != nil {
+        continuation.yield(.connection(true))
       }
     }
   }
 
   private func readFrames(_ token: UUID) async {
+    defer {
+      if generation == token { reader = nil }
+    }
     do {
       while !Task.isCancelled {
         let frame = try await runtime.next()
