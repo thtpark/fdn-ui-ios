@@ -116,6 +116,8 @@
       session.manualAvailable
         || (session.foreground && request.kind == .messageRead
           && session.model.messageReadAvailable)
+        || (session.foreground && request.kind == .signInRequest
+          && session.model.founderAgentControlsAvailable)
         || (session.foreground && session.model.connected && session.model.actor?.founder == true
           && request.kind == .mode && request.basis?["mode"]?.string == "ai")
     }

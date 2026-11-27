@@ -191,6 +191,15 @@
               title: agent["mode"]?.string == "ai" ? "Pause to manual" : "Resume AI",
               symbol: "pause.circle",
               session: session, request: .init(.mode, target: id, basis: agent))
+            let preferredProvider = agent["preferences"]?["provider"]?.string ?? ""
+            PhoneAction(
+              title: "Request sign-in...",
+              symbol: "key",
+              session: session,
+              request: .init(
+                .signInRequest, target: id,
+                basis: ["codex", "copilot", "antigravity"].contains(preferredProvider)
+                  ? .object(["provider": .string(preferredProvider)]) : nil))
             Button {
               session.model.pendingAgentControl = .localModelInit
               session.navigation.openAgentDiagnostics(id)
@@ -286,6 +295,8 @@
                 !session.manualAvailable
                   && !(proposal.mutation.kind == .messageRead && session.foreground
                     && session.model.messageReadAvailable)
+                  && !(proposal.mutation.kind == .signInRequest && session.foreground
+                    && session.model.founderAgentControlsAvailable)
               )
             }
             if let result = proposal.result { PhoneRecord(value: result, title: "Retained result") }

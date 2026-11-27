@@ -24,13 +24,14 @@
     private var model: AppModel { session.model }
     private var dirty: Bool { draft != original || restored }
     private var canPublish: Bool {
-      guard request.kind != .signInRequest else { return false }
       guard ![.message, .reply].contains(request.kind) || draft.recipient != model.actor?.id else {
         return false
       }
       guard modelSelectionAllowed else { return false }
       return session.manualAvailable
         || (session.foreground && request.kind == .messageRead && model.messageReadAvailable)
+        || (session.foreground && request.kind == .signInRequest
+          && model.founderAgentControlsAvailable)
         || (session.foreground && model.connected && model.actor?.founder == true
           && request.kind == .mode && draft.choice == "manual")
     }
@@ -182,7 +183,7 @@
     private var needsReason: Bool {
       [
         .taskEdit, .taskAssign, .taskProvider, .taskStatus, .taskApprove, .taskVerify, .taskStop,
-        .taskWithdraw, .taskArchive, .note, .projectEdit, .mode, .preferences,
+        .taskWithdraw, .taskArchive, .note, .projectEdit, .mode, .preferences, .signInRequest,
         .publicationEdit,
       ].contains(request.kind)
     }
@@ -426,11 +427,23 @@
           Toggle("Archived", isOn: $draft.archived)
         }
       case .signInRequest:
-        Section {
-          PhoneError(
-            text:
-              "Request a fresh sign-in check from the macOS app. Existing help requests can be opened from Inbox."
+        Section("Sign-in handoff") {
+          Text("Target: \(model.name(for: request.target))").font(.headline)
+          Text(
+            "Issues a 15-minute protected sign-in handoff notice in Inbox, even if this provider is already signed in (for example to switch accounts or configure a GEMINI_API_KEY)."
           )
+          .font(.footnote).foregroundStyle(.secondary)
+          Picker("Provider", selection: $draft.provider) {
+            Text("Codex").tag("codex")
+            Text("Copilot").tag("copilot")
+            Text("Antigravity CLI").tag("antigravity")
+          }
+          Picker("Project scope", selection: $draft.project) {
+            Text("No project (Founder bootstrap)").tag("")
+            ForEach(model.projects.compactMap(\.id), id: \.self) { id in
+              Text(model.name(for: id)).tag(id)
+            }
+          }
         }
       case .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
         Section {
@@ -522,6 +535,10 @@
           guard !Task.isCancelled else { return }
           draft = try JSONDecoder().decode(EditorDraft.self, from: saved.encoded())
           restored = true
+        }
+        guard !Task.isCancelled else { return }
+        if request.kind == .signInRequest && model.connected && model.projects.isEmpty {
+          await model.load(ReadQuery(.projects))
         }
         guard !Task.isCancelled else { return }
         loaded = true

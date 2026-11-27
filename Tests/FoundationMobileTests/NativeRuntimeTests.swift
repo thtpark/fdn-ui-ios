@@ -110,6 +110,24 @@ final class NativeRuntimeTests: XCTestCase {
     XCTAssertTrue(session.manualAvailable)
     XCTAssertEqual(session.model.proposals.first?.id, proposal.id)
     XCTAssertEqual(session.model.proposals.first?.state, .accepted)
+
+    // Founder on mobile can also request sign-in (including in AI mode) to switch accounts/API keys.
+    _ = try await session.model.perform(
+      Mutation(
+        .mode, target: PreviewIDs.mira,
+        body: .object(["mode": .string("ai"), "reason": .string("Switch Founder to AI mode")]),
+        revision: 1))
+    XCTAssertFalse(session.manualAvailable)
+    XCTAssertTrue(session.model.founderAgentControlsAvailable)
+    let signInProposal = try await session.model.perform(
+      Mutation(
+        .signInRequest, target: PreviewIDs.atlas,
+        body: .object([
+          "provider": .string("antigravity"),
+          "reason": .string("Switch Agent2 Antigravity account to API key from iPhone"),
+        ])))
+    XCTAssertEqual(signInProposal.state, .accepted)
+
     await session.close()
     try FileManager.default.removeItem(at: root)
   }
