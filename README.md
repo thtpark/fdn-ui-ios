@@ -1,6 +1,6 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.12.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.13.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 

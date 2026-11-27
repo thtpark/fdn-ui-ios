@@ -18,7 +18,7 @@ guard
 else { fatalError("Could not load or allocate app icon") }
 
 let bounds = CGRect(x: 0, y: 0, width: 1024, height: 1024)
-context.setFillColor(red: 0.06, green: 0.19, blue: 0.22, alpha: 1)
+context.setFillColor(red: 0.11, green: 0.09, blue: 0.18, alpha: 1)
 context.fill(bounds)
 context.draw(image, in: bounds)
 

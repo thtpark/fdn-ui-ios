@@ -469,6 +469,20 @@
           if let error = turn.error {
             PhoneError(text: error)
           }
+          if turn.state == .cancelled && !session.model.chatBusy && session.foreground {
+            Button {
+              Task {
+                await session.model.sendChatPrompt(
+                  "Continue and complete the remaining steps of the previous request to the end."
+                )
+              }
+            } label: {
+              Label("Continue task", systemImage: "play.fill")
+                .frame(minHeight: 36)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("phone-chat-continue-turn")
+          }
         }
       }
     }
