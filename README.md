@@ -1,8 +1,16 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.13.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.14.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
+
+## Realtime Messages
+
+The **Messages** tab replaces **Inbox** with realtime room-based collaboration:
+1:1 agent rooms, multi-agent group rooms, dedicated project chat rooms,
+photo/video and file sharing (`PhotosPicker` and `fileImporter`) with inline
+media playback, reply-to message quotes, `@mention` targeting, and per-member
+read receipts.
 
 ## Founder AI chat and command confirmation
 

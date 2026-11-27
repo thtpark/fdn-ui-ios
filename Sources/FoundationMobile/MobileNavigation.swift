@@ -5,7 +5,7 @@ enum MobileTab: String, CaseIterable, Identifiable {
   case home = "Home"
   case chat = "Chat"
   case tasks = "Tasks"
-  case inbox = "Inbox"
+  case messages = "Messages"
   case more = "More"
   var id: String { rawValue }
   var symbol: String {
@@ -13,7 +13,7 @@ enum MobileTab: String, CaseIterable, Identifiable {
     case .home: "square.grid.2x2"
     case .chat: "sparkles"
     case .tasks: "checklist"
-    case .inbox: "tray"
+    case .messages: "bubble.left.and.bubble.right"
     case .more: "ellipsis.circle"
     }
   }
@@ -21,7 +21,7 @@ enum MobileTab: String, CaseIterable, Identifiable {
 
 enum MobileDestination: Hashable {
   case task(String, list: ReadQuery)
-  case conversation(String, list: ReadQuery)
+  case room(String)
   case records(ReadQuery, title: String)
   case agent(String)
   case diagnostics
@@ -103,6 +103,7 @@ final class MobileNavigation {
       taskSections[reference.id] = .overview
     case .agent: destination = .agent(reference.id)
     case .project: destination = .project(reference.id)
+    case .room: destination = .room(reference.id)
     default: destination = .reference(reference)
     }
     if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
@@ -128,12 +129,12 @@ final class MobileNavigation {
       } else {
         paths[.tasks] = []
       }
-    case .inbox:
-      tab = .inbox
-      if let id = model.selectedMessageID, !id.isEmpty {
-        paths[.inbox] = [.conversation(id, list: inboxQuery(model: model))]
+    case .messages:
+      tab = .messages
+      if let id = model.selectedRoomID, !id.isEmpty {
+        paths[.messages] = [.room(id)]
       } else {
-        paths[.inbox] = []
+        paths[.messages] = []
       }
     case .notes:
       noteScope = model.noteScope
@@ -216,10 +217,8 @@ final class MobileNavigation {
     taskFilters.query(actorID: actorID)
   }
 
-  func inboxQuery(model: AppModel) -> ReadQuery {
-    model.inboxFolder == "pending"
-      ? ReadQuery(.inbox, urgent: model.inboxUrgent)
-      : ReadQuery(.messageHistory, folder: model.inboxFolder)
+  func roomsQuery(model: AppModel) -> ReadQuery {
+    ReadQuery(.rooms, scope: model.roomFilter == "all" ? "" : model.roomFilter)
   }
 
   var noteQuery: ReadQuery? {
@@ -235,17 +234,15 @@ final class MobileNavigation {
         let extra = (taskSections[id] ?? .overview).queries(taskID: id)
         return MobileScreen(
           section: .tasks, queries: [list, ReadQuery(.task, id: id)] + extra)
-      case .conversation(let id, let list):
-        let selected =
-          model.resource(ReadQuery(.message, id: id)).value
-          ?? model.resource(list).items.first { $0.id == id }
-        let root = selected.flatMap(MessageConversation.rootID) ?? id
+      case .room(let id):
         let queries = [
-          list, ReadQuery(.message, id: id), ReadQuery(.message, id: root),
-          ReadQuery(.threadPage, id: root),
+          roomsQuery(model: model),
+          ReadQuery(.room, id: id),
+          ReadQuery(.roomMessages, id: id),
         ]
         var seen = Set<ReadQuery>()
-        return MobileScreen(section: .inbox, queries: queries.filter { seen.insert($0).inserted })
+        return MobileScreen(
+          section: .messages, queries: queries.filter { seen.insert($0).inserted })
       case .records(let query, _): return MobileScreen(section: .diagnostics, queries: [query])
       case .agent(let id):
         return MobileScreen(
@@ -272,7 +269,9 @@ final class MobileNavigation {
     case .chat: return MobileScreen(section: .chat, queries: [])
     case .tasks:
       return MobileScreen(section: .tasks, queries: [taskQuery(actorID: model.actor?.id)])
-    case .inbox: return MobileScreen(section: .inbox, queries: [inboxQuery(model: model)])
+    case .messages:
+      return MobileScreen(
+        section: .messages, queries: [roomsQuery(model: model), ReadQuery(.inbox)])
     case .more: return MobileScreen(section: .diagnostics, queries: [])
     }
   }

@@ -54,7 +54,7 @@ struct AdaptiveMobileTests {
       navigation.openReference(reference)
       #expect(navigation[path: .tasks].count == count)
     }
-    #expect(navigation[path: .inbox].isEmpty)
+    #expect(navigation[path: .messages].isEmpty)
     #expect(session.model.proposals.isEmpty)
   }
 
@@ -86,11 +86,11 @@ struct AdaptiveMobileTests {
       screen.queries == [
         tasks, ReadQuery(.task, id: PreviewIDs.task), ReadQuery(.discussion, id: PreviewIDs.task),
       ])
-    navigation.tab = .inbox
-    navigation[path: .inbox] = [.conversation("message_retained", list: ReadQuery(.inbox))]
+    navigation.tab = .messages
+    navigation[path: .messages] = [.room(PreviewIDs.atlasRoom)]
     navigation.tab = .tasks
     #expect(navigation[path: .tasks] == [.task(PreviewIDs.task, list: tasks)])
-    #expect(navigation[path: .inbox].count == 1)
+    #expect(navigation[path: .messages].count == 1)
     #expect(navigation[section: PreviewIDs.task] == .worklogs)
     #expect(navigation.taskSearch == "onboarding")
     #expect(navigation.taskStatus == "completed")
@@ -171,6 +171,7 @@ struct AdaptiveMobileTests {
     let session = MobileSession(preview: true, root: root)
     await session.activate()
     let model = session.model
+    await model.load(ReadQuery(.inbox))
     let incoming = try #require(model.resource(ReadQuery(.inbox)).items.first)
     let id = try incoming.requiredString("id")
     await model.load(ReadQuery(.message, id: id))
@@ -333,7 +334,7 @@ struct AdaptiveMobileTests {
 
   @Test
   func chatTabSyncsNavigationRunsNonDestructiveReadsAndConfirmsDestructiveMutations() async throws {
-    #expect(MobileTab.allCases.map(\.rawValue) == ["Home", "Chat", "Tasks", "Inbox", "More"])
+    #expect(MobileTab.allCases.map(\.rawValue) == ["Home", "Chat", "Tasks", "Messages", "More"])
 
     let credStore = InMemoryMobileChatCredentialStore()
     let mobileClient = MobileChatModelClient(credentialStore: credStore)
@@ -387,6 +388,44 @@ struct AdaptiveMobileTests {
     session.model.onChatNavigate?(.tasks)
     #expect(session.navigation.tab == .tasks)
     #expect(session.navigation[path: .tasks].count == 1)
+
+    session.model.selectedRoomID = PreviewIDs.groupRoom
+    session.model.section = .messages
+    session.model.onChatNavigate?(.messages)
+    #expect(session.navigation.tab == .messages)
+    #expect(session.navigation[path: .messages] == [.room(PreviewIDs.groupRoom)])
+
+    // 5. Mobile room messaging: create group room, send & reply, and record read receipt.
+    let created = try await session.model.perform(
+      Mutation(
+        .roomCreate,
+        body: .object([
+          "kind": .string("group"),
+          "name": .string("Mobile Ops"),
+          "member_ids": .array([.string(PreviewIDs.atlas), .string(PreviewIDs.ember)]),
+        ])),
+      notifyOnSuccess: false)
+    let roomID = try #require(created.result?.id)
+    let firstMsg = try await session.model.perform(
+      Mutation(
+        .roomSend,
+        target: roomID,
+        body: .object(["body": .string("Hello team from iPhone"), "origin": .string("human")])),
+      notifyOnSuccess: false)
+    let firstID = try #require(firstMsg.result?.id)
+    let replyMsg = try await session.model.perform(
+      Mutation(
+        .roomSend,
+        target: roomID,
+        body: .object([
+          "body": .string("Following up with reply quote"),
+          "origin": .string("human"),
+          "reply_to_id": .string(firstID),
+        ])),
+      notifyOnSuccess: false)
+    let replyRecord = try RoomMessageRecord(#require(replyMsg.result))
+    #expect(replyRecord.replyToID == firstID)
+    #expect(replyRecord.replyPreview?.id == firstID)
 
     await session.close()
     try FileManager.default.removeItem(at: root)

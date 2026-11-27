@@ -181,23 +181,11 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
     XCTAssertFalse(app.descendants(matching: .any)["tasks-empty"].firstMatch.exists)
 
-    selectTab("Inbox", in: app)
-    app.buttons["Open message by ID"].tap()
-    let id = app.textFields["Message ID"]
-    XCTAssertTrue(id.waitForExistence(timeout: 5))
-    id.tap()
-    id.typeText("message_00000000000000000000000000000000")
-    app.buttons["Open"].tap()
-    let failure = app.staticTexts.matching(
-      NSPredicate(format: "label CONTAINS %@", "fictional preview item was not found")
-    ).firstMatch
-    XCTAssertTrue(failure.waitForExistence(timeout: 10))
-    XCTAssertEqual(
-      app.staticTexts.matching(
-        NSPredicate(format: "label CONTAINS %@", "fictional preview item was not found")
-      ).count, 1)
-    XCTAssertFalse(app.staticTexts["No replies loaded."].exists)
-    capture("Conversation - error", app: app)
+    selectTab("Messages", in: app)
+    XCTAssertTrue(app.staticTexts["Atlas"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Core Agents"].firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["Fieldwork"].firstMatch.exists)
+    capture("Messages - rooms list", app: app)
   }
 
   @MainActor
@@ -226,15 +214,13 @@ final class FoundationUITests: XCTestCase {
     app.launch()
     defer { app.terminate() }
     XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("Inbox", in: app)
-    app.buttons["New message"].tap()
-    let body = app.textViews["editor-body"]
-    XCTAssertTrue(body.waitForExistence(timeout: 10))
-    XCTAssertEqual(body.label, "Message")
-    XCTAssertEqual(app.descendants(matching: .any)["editor-publish"].firstMatch.label, "Send")
-    XCTAssertTrue(app.switches["Request a response"].exists)
-    capture("Message editor - labelled fields", app: app)
-    editorCancel(in: app).tap()
+    selectTab("Messages", in: app)
+    let newRoom = app.buttons["phone-new-room"].firstMatch
+    XCTAssertTrue(newRoom.waitForExistence(timeout: 10))
+    newRoom.tap()
+    XCTAssertTrue(app.staticTexts["New Chat"].waitForExistence(timeout: 10))
+    capture("New chat sheet - room options", app: app)
+    app.buttons["Cancel"].firstMatch.tap()
   }
 
   @MainActor
@@ -429,10 +415,8 @@ final class FoundationUITests: XCTestCase {
     app.launch()
     defer { app.terminate() }
     XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("Inbox", in: app)
-    let conversation = app.staticTexts.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "Onboarding handoff")
-    ).firstMatch
+    selectTab("Messages", in: app)
+    let conversation = app.staticTexts["Atlas"].firstMatch
     XCTAssertTrue(conversation.waitForExistence(timeout: 10))
     conversation.tap()
 
@@ -552,27 +536,17 @@ final class FoundationUITests: XCTestCase {
     comments.name = "Comment activity with reply context"
     comments.lifetime = .keepAlways
     add(comments)
-    selectTab("Inbox", in: app)
-    let conversation = app.staticTexts.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "Onboarding handoff")
-    ).firstMatch
+    selectTab("Messages", in: app)
+    let conversation = app.staticTexts["Atlas"].firstMatch
     XCTAssertTrue(conversation.waitForExistence(timeout: 10))
-    let inbox = XCTAttachment(screenshot: app.screenshot())
-    inbox.name = "Threaded inbox"
-    inbox.lifetime = .keepAlways
-    add(inbox)
-    app.buttons["New message"].firstMatch.tap()
-    let body = app.textViews["editor-body"]
-    XCTAssertTrue(body.waitForExistence(timeout: 10))
-    body.tap()
-    body.typeText("Fictional unsent draft")
-    editorCancel(in: app).tap()
-    XCTAssertTrue(app.buttons["Discard changes"].waitForExistence(timeout: 5))
-    app.buttons["Keep editing"].tap()
-    XCTAssertTrue(body.exists)
-    editorCancel(in: app).tap()
-    app.buttons["Discard changes"].tap()
-    XCTAssertTrue(app.buttons["New message"].firstMatch.waitForExistence(timeout: 5))
+    let messagesShot = XCTAttachment(screenshot: app.screenshot())
+    messagesShot.name = "Realtime Messages rooms"
+    messagesShot.lifetime = .keepAlways
+    add(messagesShot)
+    app.buttons["phone-new-room"].firstMatch.tap()
+    XCTAssertTrue(app.staticTexts["New Chat"].waitForExistence(timeout: 10))
+    app.buttons["Cancel"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["phone-new-room"].firstMatch.waitForExistence(timeout: 5))
     app.terminate()
   }
 
@@ -647,7 +621,7 @@ final class FoundationUITests: XCTestCase {
     app.buttons["Discard changes"].tap()
     XCTAssertTrue(section.waitForExistence(timeout: 10))
     XCTAssertTrue(section.label.contains("Worklogs"))
-    selectTab("Inbox", in: app)
+    selectTab("Messages", in: app)
     selectTab("Tasks", in: app)
     XCTAssertTrue(section.waitForExistence(timeout: 10))
     XCTAssertTrue(section.label.contains("Worklogs"))

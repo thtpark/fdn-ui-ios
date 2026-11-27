@@ -122,8 +122,8 @@
           .navigationDestination(for: MobileDestination.self) { destination in
             switch destination {
             case .task(let id, let list): PhoneTaskDetail(session: session, id: id, listQuery: list)
-            case .conversation(let id, let list):
-              PhoneConversation(session: session, id: id, listQuery: list)
+            case .room(let id):
+              PhoneRoomView(session: session, roomID: id)
             case .records(let query, let title):
               PhoneRecords(session: session, query: query, title: title)
             case .agent(let id): PhoneAgent(session: session, id: id)
@@ -161,7 +161,7 @@
       case .home: PhoneHome(session: session)
       case .chat: PhoneChat(session: session)
       case .tasks: PhoneTasks(session: session)
-      case .inbox: PhoneInbox(session: session)
+      case .messages: PhoneMessages(session: session)
       case .more: PhoneMore(session: session)
       }
     }
@@ -235,15 +235,19 @@
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("home-open-chat")
               }
-              PhoneAction(
-                title: "New message", symbol: "square.and.pencil", session: session,
-                request: .init(.message))
+              Button {
+                session.navigation.tab = .messages
+              } label: {
+                Label("Messages", systemImage: "bubble.left.and.bubble.right")
+                  .frame(minWidth: 44, minHeight: 44)
+              }
+              .buttonStyle(.borderedProminent)
               PhoneAction(
                 title: "Create task", symbol: "plus", session: session, request: .init(.taskCreate))
             }
             PhoneCard {
               Text("Attention").font(.title2.bold())
-              summary("Pending messages", query: ReadQuery(.inbox), tab: .inbox)
+              summary("Unread messages", query: ReadQuery(.rooms), tab: .messages)
               summary(
                 "Assigned tasks",
                 query: ReadQuery(.tasks, assignee: model.actor?.id ?? ""), tab: .tasks)
@@ -290,9 +294,8 @@
           session.navigation.taskMine = true
           session.navigation.taskSearch = ""
           session.navigation.taskStatus = ""
-        } else if query.kind == .inbox {
-          model.inboxFolder = "pending"
-          model.inboxUrgent = false
+        } else if query.kind == .rooms {
+          model.roomFilter = "all"
         }
         session.navigation.tab = tab
         if query.kind == .mentions {
@@ -305,7 +308,11 @@
           Spacer()
           VStack(alignment: .trailing, spacing: 4) {
             PhoneResource(state: model.resource(query)) { _ in
-              Text("\(model.resource(query).items.count) loaded").foregroundStyle(.secondary)
+              if query.kind == .rooms {
+                Text("\(model.totalUnreadRoomMessages()) unread").foregroundStyle(.secondary)
+              } else {
+                Text("\(model.resource(query).items.count) loaded").foregroundStyle(.secondary)
+              }
             }
           }
           Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)

@@ -14,7 +14,7 @@
     private var model: AppModel { session.model }
 
     private static let starterPrompts = [
-      "Summarize pending inbox messages and tasks awaiting verification.",
+      "Summarize unread Messages rooms and tasks awaiting verification.",
       "Inspect all agents and highlight any stale or offline diagnostics.",
       "List projects, delegates, and my assigned tasks.",
     ]

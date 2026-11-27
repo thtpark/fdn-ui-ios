@@ -214,6 +214,24 @@
               title: "Edit public status", symbol: "text.bubble", session: session,
               request: .init(.status, target: id, basis: agent))
           }
+          if id != session.model.actor?.id && agent["active"]?.boolean == true {
+            Button {
+              Task {
+                do {
+                  let room = try await session.model.openDirectRoom(with: id)
+                  session.navigation.tab = .messages
+                  session.navigation.paths[.messages] = [.room(room.id)]
+                } catch {
+                  session.model.notice = error.localizedDescription
+                }
+              }
+            } label: {
+              Label(
+                "Message \(agent["name"]?.string ?? "agent")",
+                systemImage: "bubble.left.and.bubble.right")
+            }
+            .disabled(!session.manualAvailable || session.model.writing)
+          }
           if session.model.canReadDiagnostics(id) {
             NavigationLink("Agent diagnostics", value: MobileDestination.agentDiagnostics(id))
               .accessibilityIdentifier("open-agent-diagnostics")
@@ -244,6 +262,11 @@
             Button("Announce to this project") {
               session.model.announcement = AnnouncementRequest(scope: "project", project: id)
             }.disabled(!session.manualAvailable || project["archived"]?.boolean == true)
+          }
+          if id != "project_adhoc" && project["archived"]?.boolean != true {
+            NavigationLink(value: MobileDestination.room(RoomRecord.projectRoomID(id))) {
+              Label("Open project chat room", systemImage: "bubble.left.and.bubble.right")
+            }
           }
           PhoneAction(
             title: "Edit project", symbol: "pencil", session: session,
