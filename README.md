@@ -15,9 +15,11 @@ read receipts.
 ## Founder AI chat and command confirmation
 
 The primary **Chat** tab (and **More -> AI Chat**) adds direct Founder AI chat on
-iPhone and iPad, consistent with macOS. Founder can configure an OpenAI,
-Anthropic, Google Gemini, or HTTPS-compatible API key stored exclusively in the
-device's Keychain (`WhenUnlockedThisDeviceOnly`), inspect Foundation records,
+iPhone and iPad, consistent with macOS. Founder can configure a Google Gemini
+(`GEMINI_API_KEY`, matching Antigravity CLI), OpenAI, Anthropic, or
+HTTPS-compatible API key stored exclusively in the device's Keychain
+(`AfterFirstUnlockThisDeviceOnly`), verify Gemini keys and live model catalogs
+(including Gemini 4 Carbon/Neon/Argon/Hydrogen), inspect Foundation records,
 navigate screens, filter tasks, open prefilled editors, and execute `agent-cli`
 and typed mutations. Non-destructive commands run automatically; destructive
 actions (`runtimeReset`, `nativeRestart`, `fileDelete`, revoking devices/grants,

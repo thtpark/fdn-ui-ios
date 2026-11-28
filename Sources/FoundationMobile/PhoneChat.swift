@@ -196,7 +196,7 @@
             Label("Configure an AI provider on this iPhone", systemImage: "key.fill")
               .font(.headline)
             Text(
-              "Add an OpenAI, Anthropic, Google Gemini, or HTTPS-compatible API key stored privately in this iPhone's Keychain."
+              "Add a Google Gemini (Antigravity GEMINI_API_KEY), OpenAI, Anthropic, or HTTPS-compatible API key stored privately in this iPhone's Keychain."
             )
             .font(.callout).foregroundStyle(.secondary)
             Button("Provider settings...") {
@@ -204,6 +204,21 @@
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("phone-chat-configure-provider")
+          }.padding(16)
+        } else if !model.chatLoadingProviders,
+          let selected = activeProvider, !selected.ready
+        {
+          PhoneCard {
+            Label("\(selected.displayName) needs an API key", systemImage: "key.fill")
+              .font(.headline)
+            Text(
+              "Configure your \(selected.id == "gemini" ? "GEMINI_API_KEY (same key used by Antigravity CLI)" : "\(selected.displayName) API key") in Keychain, or switch to another configured provider."
+            )
+            .font(.callout).foregroundStyle(.secondary)
+            Button("Configure \(selected.displayName)...") {
+              showingProviderSettings = true
+            }
+            .buttonStyle(.borderedProminent)
           }.padding(16)
         }
 
@@ -562,10 +577,12 @@
   private struct PhoneChatProviderSettingsSheet: View {
     let session: MobileSession
     @Binding var isPresented: Bool
-    @State private var providerID = "openai"
+    @State private var providerID = "gemini"
     @State private var apiKey = ""
     @State private var baseURL = ""
     @State private var customModel = ""
+    @State private var discoveredModels: [String] = []
+    @State private var verifying = false
     @State private var statusMessage: String?
 
     var body: some View {
@@ -573,20 +590,29 @@
         Form {
           Section("Provider") {
             Picker("Provider", selection: $providerID) {
+              Text("Google Gemini (Antigravity key)").tag("gemini")
               Text("OpenAI").tag("openai")
               Text("Anthropic").tag("anthropic")
-              Text("Google Gemini").tag("gemini")
               Text("Custom HTTPS (OpenAI-compatible)").tag("openai-compatible")
             }
             .onChange(of: providerID) { _, newValue in
               loadSaved(for: newValue)
             }
+            if providerID == "gemini" {
+              Text(
+                "Enter your GEMINI_API_KEY (the same key used by Antigravity CLI on desktop/workers) to use Gemini models directly in mobile Founder Chat."
+              )
+              .font(.footnote).foregroundStyle(.secondary)
+            }
           }
           Section("Device-only Keychain credential") {
-            SecureField("API key or token", text: $apiKey)
-              .textInputAutocapitalization(.never)
-              .autocorrectionDisabled()
-              .accessibilityIdentifier("phone-chat-api-key")
+            SecureField(
+              providerID == "gemini" ? "GEMINI_API_KEY" : "API key or token",
+              text: $apiKey
+            )
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .accessibilityIdentifier("phone-chat-api-key")
             TextField(
               "HTTPS endpoint (optional)",
               text: $baseURL,
@@ -602,6 +628,20 @@
             )
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            if providerID == "gemini" && !session.preview {
+              Button {
+                Task { await verifyGeminiKey() }
+              } label: {
+                HStack {
+                  if verifying { ProgressView().padding(.trailing, 4) }
+                  Text(verifying ? "Verifying key..." : "Verify key & discover Gemini models")
+                }
+              }
+              .disabled(
+                verifying || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              )
+              .accessibilityIdentifier("phone-chat-verify-gemini")
+            }
           }
           Section {
             Text(
@@ -616,6 +656,7 @@
                 do {
                   try session.credentialStore.delete(providerID: providerID)
                   apiKey = ""
+                  discoveredModels = []
                   statusMessage = "Removed saved credential."
                   Task { await session.model.refreshChatProviders() }
                 } catch {
@@ -623,6 +664,12 @@
                 }
               }
             }
+          }
+          Section("Using Antigravity CLI on worker agents") {
+            Text(
+              "iOS cannot run desktop CLI binaries locally, so mobile Chat connects over HTTPS with your Keychain key above.\n\nTo switch a remote worker agent to Antigravity CLI from this iPhone:\n1. Open More → Agents → select the worker → Request sign-in... and choose Antigravity CLI.\n2. Open the worker's protected sign-in message → tap Open terminal session → enter 1 to paste GEMINI_API_KEY or 2 for Google OAuth.\n3. Return to the worker → Set provider & model defaults → Refresh authenticated options → choose Antigravity CLI."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
           }
         }
         .font(.body)
@@ -655,32 +702,64 @@
         apiKey = saved.apiKey
         baseURL = saved.baseURL
         customModel = saved.customModel
+        discoveredModels = saved.discoveredModels
       } else {
         apiKey = ""
         baseURL = ""
         customModel = ""
+        discoveredModels = []
       }
       statusMessage = nil
     }
 
-    private func save() {
+    private func verifyGeminiKey() async {
+      verifying = true
+      defer { verifying = false }
       do {
-        let config = MobileChatProviderConfig(
-          providerID: providerID,
-          apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
-          baseURL: baseURL.trimmingCharacters(in: .whitespacesAndNewlines),
-          customModel: customModel.trimmingCharacters(in: .whitespacesAndNewlines))
-        try session.credentialStore.save(config)
-        session.model.selectChatProvider(providerID)
-        if !config.customModel.isEmpty {
-          session.model.selectChatModel(config.customModel)
-        }
-        Task {
-          await session.model.refreshChatProviders()
-          isPresented = false
-        }
+        let client = MobileChatModelClient(credentialStore: session.credentialStore)
+        let models = try await client.verifyGeminiAndFetchModels(apiKey: apiKey, baseURL: baseURL)
+        discoveredModels = models
+        statusMessage =
+          models.isEmpty
+          ? "Gemini API key verified."
+          : "Gemini API key verified (\(models.count) models discovered)."
       } catch {
         statusMessage = error.localizedDescription
+      }
+    }
+
+    private func save() {
+      let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+      let cleanBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+      let cleanCustom = customModel.trimmingCharacters(in: .whitespacesAndNewlines)
+      let selectedID = providerID
+      Task {
+        var models = discoveredModels
+        if selectedID == "gemini", models.isEmpty, !session.preview {
+          let client = MobileChatModelClient(credentialStore: session.credentialStore)
+          if let fetched = try? await client.verifyGeminiAndFetchModels(
+            apiKey: cleanKey, baseURL: cleanBase)
+          {
+            models = fetched
+          }
+        }
+        do {
+          let config = MobileChatProviderConfig(
+            providerID: selectedID,
+            apiKey: cleanKey,
+            baseURL: cleanBase,
+            customModel: cleanCustom,
+            discoveredModels: models)
+          try session.credentialStore.save(config)
+          session.model.selectChatProvider(selectedID)
+          if !config.customModel.isEmpty {
+            session.model.selectChatModel(config.customModel)
+          }
+          await session.model.refreshChatProviders()
+          isPresented = false
+        } catch {
+          statusMessage = error.localizedDescription
+        }
       }
     }
   }

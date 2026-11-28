@@ -7,14 +7,30 @@ public struct MobileChatProviderConfig: Codable, Equatable, Sendable {
   public var apiKey: String
   public var baseURL: String
   public var customModel: String
+  public var discoveredModels: [String]
 
   public init(
-    providerID: String, apiKey: String = "", baseURL: String = "", customModel: String = ""
+    providerID: String, apiKey: String = "", baseURL: String = "", customModel: String = "",
+    discoveredModels: [String] = []
   ) {
     self.providerID = providerID
     self.apiKey = apiKey
     self.baseURL = baseURL
     self.customModel = customModel
+    self.discoveredModels = discoveredModels
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case providerID, apiKey, baseURL, customModel, discoveredModels
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    providerID = try container.decode(String.self, forKey: .providerID)
+    apiKey = try container.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+    baseURL = try container.decodeIfPresent(String.self, forKey: .baseURL) ?? ""
+    customModel = try container.decodeIfPresent(String.self, forKey: .customModel) ?? ""
+    discoveredModels = try container.decodeIfPresent([String].self, forKey: .discoveredModels) ?? []
   }
 }
 
@@ -152,6 +168,8 @@ public struct MobileChatModelClient: ChatModelClient {
     case "gemini":
       return [
         "gemini-2.5-pro", "gemini-2.5-flash", "gemini-3.1-pro-preview", "gemini-3-flash-preview",
+        "gemini-4-carbon", "gemini-4-neon", "gemini-4-argon", "gemini-4-hydrogen",
+        "gemini-3.8-flash",
       ]
     case "openai-compatible":
       return ["gpt-4.1", "qwen3.8:27b-q8_0"]
@@ -176,7 +194,12 @@ public struct MobileChatModelClient: ChatModelClient {
     Self.supportedProviderIDs.map { id in
       let saved = credentialStore.load(providerID: id)
       let hasKey = !(saved?.apiKey.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
-      var models = Self.defaultModels(for: id)
+      var models = (saved?.discoveredModels ?? []).filter {
+        $0.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,255}$", options: .regularExpression) != nil
+      }
+      for fallback in Self.defaultModels(for: id) where !models.contains(fallback) {
+        models.append(fallback)
+      }
       if let custom = saved?.customModel.trimmingCharacters(in: .whitespacesAndNewlines),
         !custom.isEmpty,
         custom.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,255}$", options: .regularExpression)
@@ -196,6 +219,58 @@ public struct MobileChatModelClient: ChatModelClient {
         authentication: hasKey ? "authenticated" : "login-required",
         models: hasKey ? models : [])
     }
+  }
+
+  public func verifyGeminiAndFetchModels(apiKey: String, baseURL: String = "") async throws
+    -> [String]
+  {
+    let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !key.isEmpty, key.count <= 512,
+      !key.unicodeScalars.contains(where: { $0.value <= 0x20 || $0.value >= 0x7f })
+    else {
+      throw CLIFailure.invalid("Gemini API key must be printable ASCII without whitespace.")
+    }
+    let rawBase =
+      baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? Self.defaultBaseURL(for: "gemini")
+      : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanBase = rawBase.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    let url = try validatedEndpointURL("\(cleanBase)/models?pageSize=100")
+    var request = URLRequest(url: url)
+    request.httpMethod = "GET"
+    request.timeoutInterval = 15
+    request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+    let (data, response) = try await urlSession.data(for: request)
+    guard let http = response as? HTTPURLResponse else {
+      throw CLIFailure(code: "transport", message: "Google Gemini API returned an invalid response.")
+    }
+    if http.statusCode == 400 || http.statusCode == 401 || http.statusCode == 403 {
+      throw CLIFailure(
+        code: "permission-denied",
+        message: "Gemini API key was rejected by Google Gemini API; verify the key and try again.")
+    }
+    guard (200..<300).contains(http.statusCode), data.count <= 4 * 1024 * 1024 else {
+      throw CLIFailure(
+        code: "unavailable", message: "Google Gemini model check returned HTTP \(http.statusCode).")
+    }
+    let parsed = try JSONDecoder().decode(JSONValue.self, from: data)
+    let entries = parsed["models"]?.array ?? []
+    var discovered: [String] = []
+    for entry in entries {
+      let methods = (entry["supportedGenerationMethods"]?.array ?? []).compactMap(\.string)
+      guard methods.isEmpty || methods.contains("generateContent") else { continue }
+      guard var name = entry["name"]?.string, !name.isEmpty else { continue }
+      if name.hasPrefix("models/") {
+        name = String(name.dropFirst("models/".count))
+      }
+      if name.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,255}$", options: .regularExpression)
+        != nil,
+        !discovered.contains(name)
+      {
+        discovered.append(name)
+      }
+    }
+    return discovered
   }
 
   public func complete(

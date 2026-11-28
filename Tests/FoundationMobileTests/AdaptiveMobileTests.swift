@@ -547,6 +547,29 @@ struct AdaptiveMobileTests {
     try FileManager.default.removeItem(at: root)
   }
 
+  @Test
+  func geminiDefaultsIncludeGemini4AndDiscoveredModelsPersistAcrossReload() async throws {
+    let defaults = MobileChatModelClient.defaultModels(for: "gemini")
+    #expect(defaults.contains("gemini-2.5-pro"))
+    #expect(defaults.contains("gemini-4-carbon"))
+    #expect(defaults.contains("gemini-4-neon"))
+
+    let credStore = InMemoryMobileChatCredentialStore()
+    try credStore.save(
+      MobileChatProviderConfig(
+        providerID: "gemini",
+        apiKey: "AIzaSyMobileFixtureKey12345",
+        discoveredModels: ["gemini-4-carbon-high", "gemini-4-carbon"]))
+    let client = MobileChatModelClient(credentialStore: credStore)
+    let options = await client.discoverProviders(
+      cli: PreviewCLI(), settings: .init(executable: "/embedded"))
+    let gemini = try #require(options.first { $0.id == "gemini" })
+    #expect(gemini.ready)
+    #expect(gemini.models.first == "gemini-4-carbon-high")
+    #expect(gemini.models.contains("gemini-4-carbon"))
+    #expect(gemini.models.contains("gemini-2.5-pro"))
+  }
+
   private func fixtureDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "FoundationAdaptiveTests-\(UUID().uuidString)")

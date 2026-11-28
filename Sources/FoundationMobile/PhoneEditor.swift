@@ -497,8 +497,10 @@
               text: "Choose a currently authenticated provider/model or inherit agent defaults.")
           }
         }
-        Text("Agents may change their own defaults. Task choices and running calls stay pinned.")
-          .font(.footnote).foregroundStyle(.secondary)
+        Text(
+          "Only authenticated providers reported by the selected computer appear above. If a provider is not listed yet, use Request sign-in... on the agent, complete sign-in in the protected terminal, then tap Refresh authenticated options."
+        )
+        .font(.footnote).foregroundStyle(.secondary)
       }
       .task(id: modelTarget) { await loadModelOptions() }
       .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
