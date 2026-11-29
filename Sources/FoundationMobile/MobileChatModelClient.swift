@@ -40,14 +40,21 @@ public protocol MobileChatCredentialStoring: Sendable {
   func delete(providerID: String) throws
 }
 
-public struct KeychainMobileChatCredentialStore: MobileChatCredentialStoring {
+public final class KeychainMobileChatCredentialStore: MobileChatCredentialStoring,
+  @unchecked Sendable
+{
   private let service: String
+  private let cacheLock = NSLock()
+  private var cachedRecords: [String: MobileChatProviderConfig?] = [:]
 
   public init(service: String = "works.fdn.mobile.chat") {
     self.service = service
   }
 
   public func load(providerID: String) -> MobileChatProviderConfig? {
+    if let hit = cacheLock.withLock({ cachedRecords[providerID] }) {
+      return hit
+    }
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -58,7 +65,10 @@ public struct KeychainMobileChatCredentialStore: MobileChatCredentialStoring {
     ]
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
-    guard status == errSecSuccess else { return nil }
+    guard status == errSecSuccess else {
+      cacheLock.withLock { cachedRecords[providerID] = .some(nil) }
+      return nil
+    }
     let data: Data?
     let accessible: String?
     if let dict = item as? [String: Any] {
@@ -70,11 +80,16 @@ public struct KeychainMobileChatCredentialStore: MobileChatCredentialStoring {
     }
     guard let data,
       let decoded = try? JSONDecoder().decode(MobileChatProviderConfig.self, from: data)
-    else { return nil }
+    else {
+      cacheLock.withLock { cachedRecords[providerID] = .some(nil) }
+      return nil
+    }
     if let accessible,
       accessible != (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
     {
       try? save(decoded)
+    } else {
+      cacheLock.withLock { cachedRecords[providerID] = .some(decoded) }
     }
     return decoded
   }
@@ -99,6 +114,7 @@ public struct KeychainMobileChatCredentialStore: MobileChatCredentialStoring {
       throw CLIFailure(
         code: "storage", message: "Could not save provider credential in Keychain (\(status)).")
     }
+    cacheLock.withLock { cachedRecords[config.providerID] = .some(config) }
   }
 
   public func delete(providerID: String) throws {
@@ -112,6 +128,7 @@ public struct KeychainMobileChatCredentialStore: MobileChatCredentialStoring {
       throw CLIFailure(
         code: "storage", message: "Could not remove provider credential from Keychain (\(status)).")
     }
+    cacheLock.withLock { cachedRecords[providerID] = .some(nil) }
   }
 }
 
@@ -312,6 +329,8 @@ public struct MobileChatModelClient: ChatModelClient {
       ? Self.defaultBaseURL(for: provider.id)
       : saved.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
 
+    let (systemInstruction, userMessage) = Self.splitSystemAndUserPrompt(prompt)
+
     switch provider.id {
     case "openai", "openai-compatible":
       let url = try validatedEndpointURL(endpointString)
@@ -320,11 +339,14 @@ public struct MobileChatModelClient: ChatModelClient {
       request.timeoutInterval = TimeInterval(timeout)
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+      var messages: [JSONValue] = []
+      if let sys = systemInstruction {
+        messages.append(.object(["role": .string("system"), "content": .string(sys)]))
+      }
+      messages.append(.object(["role": .string("user"), "content": .string(userMessage)]))
       let body: JSONValue = .object([
         "model": .string(chosenModel),
-        "messages": .array([
-          .object(["role": .string("user"), "content": .string(prompt)])
-        ]),
+        "messages": .array(messages),
         "response_format": .object(["type": .string("json_object")]),
       ])
       request.httpBody = try body.encoded()
@@ -347,13 +369,23 @@ public struct MobileChatModelClient: ChatModelClient {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.setValue(key, forHTTPHeaderField: "x-api-key")
       request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-      let body: JSONValue = .object([
+      var fields: [String: JSONValue] = [
         "model": .string(chosenModel),
         "max_tokens": .integer(Int64(contextWindow.maxOutputTokens)),
         "messages": .array([
-          .object(["role": .string("user"), "content": .string(prompt)])
+          .object(["role": .string("user"), "content": .string(userMessage)])
         ]),
-      ])
+      ]
+      if let sys = systemInstruction {
+        fields["system"] = .array([
+          .object([
+            "type": .string("text"),
+            "text": .string(sys),
+            "cache_control": .object(["type": .string("ephemeral")]),
+          ])
+        ])
+      }
+      let body: JSONValue = .object(fields)
       request.httpBody = try body.encoded()
       let data = try await send(request, providerName: provider.displayName)
       let parsed = try JSONDecoder().decode(JSONValue.self, from: data)
@@ -376,18 +408,24 @@ public struct MobileChatModelClient: ChatModelClient {
       request.timeoutInterval = TimeInterval(timeout)
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-      let body: JSONValue = .object([
+      var bodyFields: [String: JSONValue] = [
         "contents": .array([
           .object([
             "role": .string("user"),
-            "parts": .array([.object(["text": .string(prompt)])]),
+            "parts": .array([.object(["text": .string(userMessage)])]),
           ])
         ]),
         "generationConfig": .object([
           "responseMimeType": .string("application/json"),
           "maxOutputTokens": .integer(Int64(contextWindow.maxOutputTokens)),
         ]),
-      ])
+      ]
+      if let sys = systemInstruction {
+        bodyFields["systemInstruction"] = .object([
+          "parts": .array([.object(["text": .string(sys)])])
+        ])
+      }
+      let body: JSONValue = .object(bodyFields)
       request.httpBody = try body.encoded()
       let data = try await send(request, providerName: provider.displayName)
       let parsed = try JSONDecoder().decode(JSONValue.self, from: data)
@@ -403,6 +441,20 @@ public struct MobileChatModelClient: ChatModelClient {
     default:
       throw CLIFailure.invalid("Unsupported mobile chat provider '\(provider.id)'.")
     }
+  }
+
+  private static func splitSystemAndUserPrompt(_ fullPrompt: String) -> (String?, String) {
+    let marker = "\nCURRENT_UI_CONTEXT_JSON\n"
+    guard let range = fullPrompt.range(of: marker) else {
+      return (nil, fullPrompt)
+    }
+    let systemPart = String(fullPrompt[..<range.lowerBound]).trimmingCharacters(
+      in: .whitespacesAndNewlines)
+    let userPart = "CURRENT_UI_CONTEXT_JSON\n" + String(fullPrompt[range.upperBound...])
+    guard !systemPart.isEmpty, !userPart.isEmpty else {
+      return (nil, fullPrompt)
+    }
+    return (systemPart, userPart)
   }
 
   private func validatedEndpointURL(_ raw: String) throws -> URL {

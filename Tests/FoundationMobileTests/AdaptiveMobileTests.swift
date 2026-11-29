@@ -568,6 +568,30 @@ struct AdaptiveMobileTests {
     #expect(gemini.models.first == "gemini-4-carbon-high")
     #expect(gemini.models.contains("gemini-4-carbon"))
     #expect(gemini.models.contains("gemini-2.5-pro"))
+
+    // Verify MobileChatModelClient separates static contract into systemInstruction / cached system blocks.
+    let recorder = InterceptingURLProtocol.shared
+    let urlConfig = URLSessionConfiguration.ephemeral
+    urlConfig.protocolClasses = [InterceptingURLProtocol.self]
+    let interceptedClient = MobileChatModelClient(
+      credentialStore: credStore, urlSession: URLSession(configuration: urlConfig))
+    let structuredPrompt =
+      "FDN_FOUNDER_CHAT_CONTRACT\nStatic rules\n\nCURRENT_UI_CONTEXT_JSON\n{\"section\":\"chat\"}\n\nCURRENT_FOUNDER_REQUEST\nCheck status"
+    recorder.reset()
+    _ = try await interceptedClient.complete(
+      prompt: structuredPrompt, provider: gemini, model: "gemini-4-carbon-high", timeout: 15)
+    #expect(recorder.lastFullBodyText.contains("\"systemInstruction\""))
+    #expect(recorder.lastFullBodyText.contains("FDN_FOUNDER_CHAT_CONTRACT"))
+
+    try credStore.save(
+      MobileChatProviderConfig(providerID: "anthropic", apiKey: "sk-ant-fixture"))
+    let anthropicOptions = await interceptedClient.discoverProviders(
+      cli: PreviewCLI(), settings: .init(executable: "/embedded"))
+    let anthropic = try #require(anthropicOptions.first { $0.id == "anthropic" })
+    recorder.reset()
+    _ = try await interceptedClient.complete(
+      prompt: structuredPrompt, provider: anthropic, model: "claude-sonnet-4-20250514", timeout: 15)
+    #expect(recorder.lastFullBodyText.contains("\"cache_control\":{\"type\":\"ephemeral\"}"))
   }
 
   private func fixtureDirectory() throws -> URL {
@@ -704,14 +728,17 @@ private final class InterceptingURLProtocol: URLProtocol, @unchecked Sendable {
   private let lock = NSLock()
   private var _lastBodySize = 0
   private var _lastBodyText = ""
+  private var _lastFullBodyText = ""
 
   var lastBodySize: Int { lock.withLock { _lastBodySize } }
   var lastBodyText: String { lock.withLock { _lastBodyText } }
+  var lastFullBodyText: String { lock.withLock { _lastFullBodyText } }
 
   func reset() {
     lock.withLock {
       _lastBodySize = 0
       _lastBodyText = ""
+      _lastFullBodyText = ""
     }
   }
 
@@ -733,9 +760,15 @@ private final class InterceptingURLProtocol: URLProtocol, @unchecked Sendable {
     Self.shared.lock.withLock {
       Self.shared._lastBodySize = bodyData.count
       Self.shared._lastBodyText = String(decoding: bodyData.suffix(2048), as: UTF8.self)
+      Self.shared._lastFullBodyText = String(decoding: bodyData.prefix(8192), as: UTF8.self)
     }
-    let responseJSON =
-      #"{"candidates":[{"content":{"parts":[{"text":"{\"reply\":\"Gemini large prompt ok\",\"actions\":[]}"}]}}]}"#
+    let responseJSON: String
+    if request.url?.absoluteString.contains("anthropic") == true {
+      responseJSON = #"{"content":[{"type":"text","text":"{\"reply\":\"Anthropic cached prompt ok\",\"actions\":[]}"}]}"#
+    } else {
+      responseJSON =
+        #"{"candidates":[{"content":{"parts":[{"text":"{\"reply\":\"Gemini large prompt ok\",\"actions\":[]}"}]}}]}"#
+    }
     let response = HTTPURLResponse(
       url: request.url ?? URL(string: "https://example.com")!,
       statusCode: 200, httpVersion: "HTTP/1.1",

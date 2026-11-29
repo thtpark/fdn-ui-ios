@@ -261,7 +261,7 @@
       let turns = model.selectedChat?.turns ?? []
       return ScrollViewReader { proxy in
         ScrollView {
-          VStack(alignment: .leading, spacing: 16) {
+          LazyVStack(alignment: .leading, spacing: 16) {
             if turns.isEmpty {
               PhoneCard {
                 Label("Interact with Foundation through AI", systemImage: "sparkles")
