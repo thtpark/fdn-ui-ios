@@ -105,7 +105,7 @@
           if request.kind == .taskEdit {
             Section {
               Text(
-                "Execution-affecting edits invalidate prior approval."
+                "Specification edits invalidate prior approval; priority and importance updates preserve readiness."
               ).font(.footnote).foregroundStyle(.secondary)
             }
           }
@@ -233,6 +233,11 @@
           Stepper("Priority: \(draft.priority)", value: $draft.priority, in: 1...4)
           Stepper("Importance: \(draft.importance)", value: $draft.importance, in: 1...3)
           if request.kind == .taskCreate {
+            TextField(
+              "Related task ID (optional)",
+              text: Binding(
+                get: { draft.relatedTaskID ?? "" },
+                set: { draft.relatedTaskID = $0.isEmpty ? nil : $0 }))
             DisclosureGroup("Preferred provider & model (optional)") { providerFields }
           }
         }
