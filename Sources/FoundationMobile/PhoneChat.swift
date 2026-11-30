@@ -8,6 +8,7 @@
     @State private var promptText = ""
     @State private var showingHistory = false
     @State private var showingProviderSettings = false
+    @State private var showingSharedFilePicker = false
     @State private var pendingDeleteID: String?
     @FocusState private var composerFocused: Bool
 
@@ -156,6 +157,29 @@
       }
       .sheet(isPresented: $showingProviderSettings) {
         PhoneChatProviderSettingsSheet(session: session, isPresented: $showingProviderSettings)
+      }
+      .sheet(isPresented: $showingSharedFilePicker) {
+        SharedFilePickerSheet(
+          model: model,
+          room: nil,
+          allowMultiple: true,
+          title: "Reference Shared Files",
+          confirmTitle: "Insert"
+        ) { picked in
+          let tokens = picked.map(\.referenceToken).joined(separator: " ")
+          if promptText.isEmpty || promptText.hasSuffix(" ") || promptText.hasSuffix("\n") {
+            promptText += tokens + " "
+          } else {
+            promptText += " " + tokens + " "
+          }
+          composerFocused = true
+        }
+      }
+      .onAppear {
+        consumePendingDraftInsertion()
+      }
+      .onChange(of: model.pendingChatDraftInsertion) { _, _ in
+        consumePendingDraftInsertion()
       }
       .confirmationDialog(
         "Delete this local chat?",
@@ -353,6 +377,18 @@
     private var composer: some View {
       VStack(alignment: .leading, spacing: 8) {
         HStack(alignment: .bottom, spacing: 10) {
+          Button {
+            showingSharedFilePicker = true
+          } label: {
+            Label("Reference shared file", systemImage: "folder.badge.person.crop")
+              .labelStyle(.iconOnly)
+              .font(.title3)
+              .frame(minWidth: 40, minHeight: 44)
+          }
+          .buttonStyle(.bordered)
+          .disabled(model.chatBusy || !session.foreground)
+          .accessibilityIdentifier("phone-chat-reference-file")
+
           TextField(
             "Ask AI to inspect records or run commands...",
             text: $promptText, axis: .vertical
@@ -399,6 +435,17 @@
       .padding(.vertical, 10)
       .background(.bar)
       .accessibilityElement(children: .contain)
+    }
+
+    private func consumePendingDraftInsertion() {
+      guard let token = model.pendingChatDraftInsertion, !token.isEmpty else { return }
+      model.pendingChatDraftInsertion = nil
+      if promptText.isEmpty || promptText.hasSuffix(" ") || promptText.hasSuffix("\n") {
+        promptText += token + " "
+      } else {
+        promptText += " " + token + " "
+      }
+      composerFocused = true
     }
 
     private func submitPrompt() {

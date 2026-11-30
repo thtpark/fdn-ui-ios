@@ -23,7 +23,7 @@
           if !files {
             Picker("Kind", selection: $kind) {
               Text("All kinds").tag("")
-              ForEach(["file", "diary", "skill", "idea"], id: \.self) {
+              ForEach(["diary", "skill", "idea"], id: \.self) {
                 Text($0.capitalized).tag($0)
               }
             }
@@ -54,11 +54,14 @@
           }
         }
         PhoneResource(state: model.resource(query)) { _ in
-          if model.resource(query).items.isEmpty {
+          let visibleItems = model.resource(query).items.filter { item in
+            files ? SharedFileItem.isUserSharedFile(item) : (item["kind"]?.string != "file")
+          }
+          if visibleItems.isEmpty {
             Text(files ? "No files in this page." : "No publications in this page.")
               .foregroundStyle(.secondary)
           }
-          PhoneIdentifiedRecords(values: model.resource(query).items, kind: query.kind) { item in
+          PhoneIdentifiedRecords(values: visibleItems, kind: query.kind) { item in
             VStack(alignment: .leading, spacing: 14) {
               EntityText(item[files ? "name" : "title"]?.string ?? "Record").font(.headline)
               if files {
@@ -87,7 +90,7 @@
           PhonePager(model: model, query: query)
         }
       }
-      .navigationTitle(files ? "Files & transfers" : "Diaries, skills & ideas")
+      .navigationTitle(files ? "Files" : "Diaries, skills & ideas")
       .task(id: query) {
         model.activeQueries = [query]
         await model.load(query)

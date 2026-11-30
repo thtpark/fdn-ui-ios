@@ -227,6 +227,7 @@
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var showingPhotoPicker = false
     @State private var showingFileImporter = false
+    @State private var showingSharedFilePicker = false
     @State private var showingMembersSheet = false
     @State private var uploadingFile = false
     @State private var composerError: String?
@@ -398,6 +399,16 @@
             session: session, room: room, isPresented: $showingMembersSheet)
         }
       }
+      .sheet(isPresented: $showingSharedFilePicker) {
+        SharedFilePickerSheet(model: model, room: room) { picked in
+          for item in picked {
+            if let att = item.attachment, !attachedFiles.contains(where: { $0.id == att.id }) {
+              attachedFiles.append(att)
+            }
+          }
+          composerFocused = true
+        }
+      }
     }
 
     private var composerBar: some View {
@@ -471,6 +482,11 @@
               showingFileImporter = true
             } label: {
               Label("Choose File", systemImage: "folder")
+            }
+            Button {
+              showingSharedFilePicker = true
+            } label: {
+              Label("Shared Files", systemImage: "folder.badge.person.crop")
             }
           } label: {
             if uploadingFile {

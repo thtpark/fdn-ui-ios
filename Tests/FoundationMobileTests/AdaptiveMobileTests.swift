@@ -764,7 +764,8 @@ private final class InterceptingURLProtocol: URLProtocol, @unchecked Sendable {
     }
     let responseJSON: String
     if request.url?.absoluteString.contains("anthropic") == true {
-      responseJSON = #"{"content":[{"type":"text","text":"{\"reply\":\"Anthropic cached prompt ok\",\"actions\":[]}"}]}"#
+      responseJSON =
+        #"{"content":[{"type":"text","text":"{\"reply\":\"Anthropic cached prompt ok\",\"actions\":[]}"}]}"#
     } else {
       responseJSON =
         #"{"candidates":[{"content":{"parts":[{"text":"{\"reply\":\"Gemini large prompt ok\",\"actions\":[]}"}]}}]}"#

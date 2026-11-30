@@ -24,7 +24,7 @@
             Button("Live terminal & screen sharing") { sharing = true }
               .disabled(!session.model.connected)
           }
-          NavigationLink("Files & transfers", value: MobileDestination.files)
+          NavigationLink("Files", value: MobileDestination.files)
           NavigationLink("Diaries, skills & ideas", value: MobileDestination.publications)
           if session.model.announcementAuthorityAvailable {
             Button("Announce to all agents") { session.model.announcement = AnnouncementRequest() }

@@ -1,0 +1,581 @@
+#if os(iOS)
+  import FoundationCore
+  import FoundationMedia
+  import PhotosUI
+  import SwiftUI
+  import UIKit
+  import UniformTypeIdentifiers
+
+  struct PhoneFilesView: View {
+    let session: MobileSession
+    @AppStorage("foundation.mobile.files.viewMode") private var viewModeRaw =
+      SharedFileViewMode.icons.rawValue
+    @State private var location: SharedFileLocation = .all
+    @State private var search = ""
+    @State private var sortField: SharedFileSortField = .date
+    @State private var sortAscending = false
+    @State private var showingFileImporter = false
+    @State private var showingPhotoPicker = false
+    @State private var selectedPhotos: [PhotosPickerItem] = []
+    @State private var inspectedItem: SharedFileItem?
+    @State private var sharingItem: SharedFileItem?
+    @State private var deletingItem: SharedFileItem?
+    @State private var uploading = false
+    @State private var failure: String?
+
+    private var model: AppModel { session.model }
+
+    private var viewMode: SharedFileViewMode {
+      SharedFileViewMode(rawValue: viewModeRaw) ?? .icons
+    }
+
+    private var includeDeleted: Bool {
+      location == .deleted
+    }
+
+    private var query: ReadQuery {
+      ReadQuery(.files, archived: includeDeleted)
+    }
+
+    private var allLoadedItems: [SharedFileItem] {
+      SharedFileItem.items(from: model.resource(query).items)
+    }
+
+    private var displayedItems: [SharedFileItem] {
+      SharedFileItem.filtered(
+        from: allLoadedItems.map(\.raw),
+        location: location,
+        search: search,
+        sort: sortField,
+        ascending: sortAscending,
+        actorID: model.actor?.id,
+        nameFor: model.name(for:)
+      )
+    }
+
+    private var incompleteTransfers: [FileTransferJournal] {
+      model.transferJournals.filter { !$0.complete }
+    }
+
+    var body: some View {
+      VStack(spacing: 0) {
+        locationBar
+        Divider()
+        if let failure {
+          PhoneError(text: failure)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+        }
+        if !incompleteTransfers.isEmpty {
+          interruptedTransfersStrip
+          Divider()
+        }
+        contentBody
+      }
+      .background(Color(.systemGroupedBackground))
+      .searchable(text: $search, prompt: "Search shared files")
+      .navigationTitle("Files")
+      .toolbar {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Menu {
+            Picker(
+              "View",
+              selection: Binding(
+                get: { viewMode },
+                set: { viewModeRaw = $0.rawValue }
+              )
+            ) {
+              ForEach(SharedFileViewMode.allCases) { mode in
+                Label(mode.title, systemImage: mode.symbol).tag(mode)
+              }
+            }
+            Divider()
+            Picker("Sort By", selection: $sortField) {
+              ForEach(SharedFileSortField.allCases) { field in
+                Text(field.title).tag(field)
+              }
+            }
+            Button {
+              sortAscending.toggle()
+            } label: {
+              Label(
+                sortAscending ? "Ascending" : "Descending",
+                systemImage: sortAscending ? "arrow.up" : "arrow.down"
+              )
+            }
+          } label: {
+            Label("View & Sort", systemImage: "ellipsis.circle")
+          }
+          .accessibilityIdentifier("phone-files-view-menu")
+
+          Menu {
+            Button {
+              showingFileImporter = true
+            } label: {
+              Label("Upload File...", systemImage: "folder")
+            }
+            Button {
+              showingPhotoPicker = true
+            } label: {
+              Label("Photo or Video...", systemImage: "photo.on.rectangle")
+            }
+          } label: {
+            if uploading {
+              ProgressView()
+            } else {
+              Label("Upload", systemImage: "plus")
+            }
+          }
+          .disabled(uploading || !session.manualAvailable || model.writing || session.preview)
+          .accessibilityIdentifier("phone-files-upload-menu")
+        }
+      }
+      .fileImporter(
+        isPresented: $showingFileImporter,
+        allowedContentTypes: [.item, .data, .content],
+        allowsMultipleSelection: true
+      ) { result in
+        switch result {
+        case .success(let urls):
+          Task { await uploadURLs(urls) }
+        case .failure(let error):
+          failure = error.localizedDescription
+        }
+      }
+      .photosPicker(
+        isPresented: $showingPhotoPicker,
+        selection: $selectedPhotos,
+        maxSelectionCount: 8,
+        matching: .any(of: [.images, .videos])
+      )
+      .onChange(of: selectedPhotos) { _, items in
+        guard !items.isEmpty else { return }
+        let picked = items
+        selectedPhotos = []
+        Task { await uploadPhotos(picked) }
+      }
+      .sheet(item: $inspectedItem) { item in
+        PhoneFileInspectorSheet(
+          session: session,
+          item: item,
+          onShare: {
+            inspectedItem = nil
+            sharingItem = item
+          },
+          onDelete: {
+            inspectedItem = nil
+            deletingItem = item
+          },
+          onChatReference: {
+            inspectedItem = nil
+            model.referenceFileInChat(item)
+            session.navigation.tab = .chat
+          }
+        )
+      }
+      .sheet(item: $sharingItem) { item in
+        ShareFileSheet(model: model, item: item) {
+          Task { await model.load(query, reset: true) }
+        }
+      }
+      .confirmationDialog(
+        "Delete file content?",
+        isPresented: Binding(
+          get: { deletingItem != nil },
+          set: { if !$0 { deletingItem = nil } }
+        ),
+        presenting: deletingItem
+      ) { item in
+        Button("Delete \"\(item.name)\"", role: .destructive) {
+          Task { await deleteFile(item) }
+        }
+        Button("Cancel", role: .cancel) { deletingItem = nil }
+      } message: { item in
+        Text("Deletes stored bytes for \(item.name); immutable references and receipts remain.")
+      }
+      .task(id: query) {
+        model.activeQueries = [query]
+        await model.load(query)
+        do {
+          try await model.refreshTransfers()
+        } catch {
+          failure = error.localizedDescription
+        }
+      }
+    }
+
+    private var locationBar: some View {
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 8) {
+          ForEach(SharedFileLocation.allCases) { loc in
+            let selected = location == loc
+            Button {
+              location = loc
+            } label: {
+              Label(loc.shortTitle, systemImage: loc.symbol)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(
+                  selected
+                    ? Color.accentColor.opacity(0.16) : Color(.secondarySystemGroupedBackground),
+                  in: Capsule()
+                )
+                .foregroundStyle(selected ? Color.accentColor : .primary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("phone-files-location-\(loc.rawValue)")
+          }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+      }
+      .background(Color(.systemBackground))
+    }
+
+    private var interruptedTransfersStrip: some View {
+      VStack(alignment: .leading, spacing: 8) {
+        ForEach(incompleteTransfers) { journal in
+          HStack {
+            Text(journal.declaration["name"]?.string ?? "Interrupted transfer")
+              .font(.footnote.weight(.medium))
+            Spacer()
+            Button("Reconcile") {
+              Task {
+                do {
+                  try await model.resumeTransfer(journal)
+                  await model.load(query, reset: true)
+                } catch {
+                  failure = error.localizedDescription
+                }
+              }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(!session.manualAvailable || model.writing)
+          }
+        }
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 8)
+      .background(Color.orange.opacity(0.10))
+    }
+
+    @ViewBuilder
+    private var contentBody: some View {
+      if model.resource(query).initialLoading {
+        Spacer()
+        ProgressView("Loading shared files...")
+        Spacer()
+      } else if let err = model.resource(query).failure, displayedItems.isEmpty {
+        ScrollView {
+          PhoneError(text: err).padding(16)
+        }
+      } else if displayedItems.isEmpty {
+        ScrollView {
+          VStack(spacing: 14) {
+            ContentUnavailableView(
+              search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "No files in this page."
+                : "No matching files",
+              systemImage: location.symbol,
+              description: Text(
+                location == .deleted
+                  ? "Deleted file references retain their receipts here."
+                  : "Upload files or photos to share them across Messages, Tasks, Notes, and AI Chat."
+              )
+            )
+            if location != .deleted {
+              Button("Upload file...") {
+                showingFileImporter = true
+              }
+              .buttonStyle(.borderedProminent)
+              .disabled(uploading || !session.manualAvailable || model.writing || session.preview)
+            }
+          }
+          .padding(.vertical, 36)
+          .frame(maxWidth: .infinity)
+        }
+      } else if viewMode == .icons {
+        ScrollView {
+          LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 112, maximum: 150), spacing: 14)],
+            spacing: 16
+          ) {
+            ForEach(displayedItems) { item in
+              Button {
+                inspectedItem = item
+              } label: {
+                VStack(spacing: 8) {
+                  SharedFileThumbnail(model: model, item: item, size: 64)
+                  Text(item.name)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                  Text(
+                    "\(item.formattedSize) · \(item.sharingLabel(actorID: model.actor?.id, nameFor: model.name(for:)))"
+                  )
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                  .lineLimit(1)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity)
+                .background(
+                  Color(.secondarySystemGroupedBackground),
+                  in: RoundedRectangle(cornerRadius: 12)
+                )
+              }
+              .buttonStyle(.plain)
+              .contextMenu { itemContextMenu(item) }
+            }
+          }
+          .padding(16)
+
+          if model.resource(query).nextCursor != nil {
+            Button("Load more") {
+              Task { await model.load(query, more: true) }
+            }
+            .buttonStyle(.bordered)
+            .padding(.bottom, 16)
+          }
+        }
+      } else {
+        List {
+          ForEach(displayedItems) { item in
+            Button {
+              inspectedItem = item
+            } label: {
+              HStack(spacing: 12) {
+                SharedFileThumbnail(model: model, item: item, size: 40, allowRemotePreview: false)
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(item.name)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                  Text(
+                    "\(item.kindDescription) · \(item.formattedSize) · \(item.sharingLabel(actorID: model.actor?.id, nameFor: model.name(for:)))"
+                  )
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                  .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                  .font(.caption)
+                  .foregroundStyle(.tertiary)
+              }
+            }
+            .contextMenu { itemContextMenu(item) }
+          }
+
+          if model.resource(query).nextCursor != nil {
+            Button("Load more") {
+              Task { await model.load(query, more: true) }
+            }
+          }
+        }
+        .listStyle(.insetGrouped)
+      }
+    }
+
+    @ViewBuilder
+    private func itemContextMenu(_ item: SharedFileItem) -> some View {
+      if item.isReady {
+        Button {
+          sharingItem = item
+        } label: {
+          Label("Share...", systemImage: "square.and.arrow.up")
+        }
+        .disabled(!session.manualAvailable || model.writing)
+      }
+      Button {
+        copyToClipboard(item.referenceToken)
+        model.showSuccess("Copied \(item.referenceToken) to clipboard.")
+      } label: {
+        Label("Copy @file Reference", systemImage: "doc.on.doc")
+      }
+      if model.actor?.founder == true {
+        Button {
+          model.referenceFileInChat(item)
+          session.navigation.tab = .chat
+        } label: {
+          Label("Reference in AI Chat", systemImage: "sparkles")
+        }
+      }
+      if item.ownerID == model.actor?.id && !item.isDeleted {
+        Divider()
+        Button(role: .destructive) {
+          deletingItem = item
+        } label: {
+          Label("Delete Content", systemImage: "trash")
+        }
+        .disabled(!session.manualAvailable || model.writing)
+      }
+    }
+
+    private func uploadURLs(_ urls: [URL]) async {
+      guard !urls.isEmpty else { return }
+      uploading = true
+      failure = nil
+      defer { uploading = false }
+      for url in urls {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let mime =
+          UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+          ?? "application/octet-stream"
+        do {
+          _ = try await model.uploadFile(source: url, mediaType: mime)
+        } catch {
+          failure = error.localizedDescription
+          break
+        }
+      }
+      await model.load(query, reset: true)
+    }
+
+    private func uploadPhotos(_ items: [PhotosPickerItem]) async {
+      uploading = true
+      failure = nil
+      defer { uploading = false }
+      for item in items {
+        do {
+          guard let data = try await item.loadTransferable(type: Data.self), !data.isEmpty else {
+            continue
+          }
+          let contentType = item.supportedContentTypes.first ?? .jpeg
+          let ext = contentType.preferredFilenameExtension ?? "jpg"
+          let mime = contentType.preferredMIMEType ?? "image/jpeg"
+          let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("upload_\(UUID().uuidString.prefix(8)).\(ext)")
+          try data.write(to: tempURL, options: .atomic)
+          defer { try? FileManager.default.removeItem(at: tempURL) }
+          _ = try await model.uploadFile(source: tempURL, mediaType: mime)
+        } catch {
+          failure = error.localizedDescription
+          break
+        }
+      }
+      await model.load(query, reset: true)
+    }
+
+    private func deleteFile(_ item: SharedFileItem) async {
+      deletingItem = nil
+      failure = nil
+      do {
+        _ = try await model.perform(
+          .init(
+            .fileDelete,
+            target: item.id,
+            body: .object(["reason": .string("explicit owner-requested content deletion")]),
+            revision: item.revision))
+        await model.load(query, reset: true)
+      } catch {
+        failure = error.localizedDescription
+      }
+    }
+  }
+
+  private struct PhoneFileInspectorSheet: View {
+    let session: MobileSession
+    let item: SharedFileItem
+    let onShare: () -> Void
+    let onDelete: () -> Void
+    let onChatReference: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    private var model: AppModel { session.model }
+
+    var body: some View {
+      NavigationStack {
+        List {
+          Section {
+            VStack(spacing: 10) {
+              SharedFileThumbnail(model: model, item: item, size: 88)
+              Text(item.name)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+              Text("\(item.kindDescription) · \(item.formattedSize)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+
+            if let attachment = item.attachment {
+              AttachmentDownload(model: model, file: attachment)
+            }
+          }
+
+          Section("Actions") {
+            if item.isReady {
+              Button {
+                onShare()
+              } label: {
+                Label("Share in Messages / Agent / Team...", systemImage: "square.and.arrow.up")
+              }
+              .disabled(!session.manualAvailable || model.writing)
+            }
+
+            Button {
+              copyToClipboard(item.referenceToken)
+              model.showSuccess("Copied \(item.referenceToken) to clipboard.")
+            } label: {
+              Label("Copy \(item.referenceToken) Reference", systemImage: "doc.on.doc")
+            }
+
+            if model.actor?.founder == true {
+              Button {
+                onChatReference()
+              } label: {
+                Label("Reference in AI Chat", systemImage: "sparkles")
+              }
+            }
+
+            if item.ownerID == model.actor?.id && !item.isDeleted {
+              Button(role: .destructive) {
+                onDelete()
+              } label: {
+                Label("Delete Stored Content", systemImage: "trash")
+              }
+              .disabled(!session.manualAvailable || model.writing)
+            }
+          }
+
+          Section("Information") {
+            LabeledContent("Kind", value: item.kindDescription)
+            LabeledContent("Size", value: item.formattedSize)
+            LabeledContent(
+              "Access",
+              value: item.sharingLabel(actorID: model.actor?.id, nameFor: model.name(for:)))
+            LabeledContent("Owner") { EntityLink(item.ownerID) }
+            if !item.transferTo.isEmpty {
+              LabeledContent("Recipient") { EntityLink(item.transferTo) }
+            }
+            if item.createdAt > 0 {
+              PhoneTimestamp(seconds: item.createdAt, label: "Added")
+            }
+            LabeledContent("Reference") {
+              Text(item.referenceToken)
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+            }
+          }
+
+          Section {
+            PhoneRecord(value: item.raw, title: "Hash, version and provenance")
+          }
+        }
+        .navigationTitle("File Info")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button("Done") { dismiss() }
+          }
+        }
+      }
+    }
+  }
+#endif

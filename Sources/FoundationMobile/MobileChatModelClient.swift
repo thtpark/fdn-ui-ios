@@ -259,7 +259,8 @@ public struct MobileChatModelClient: ChatModelClient {
     request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
     let (data, response) = try await urlSession.data(for: request)
     guard let http = response as? HTTPURLResponse else {
-      throw CLIFailure(code: "transport", message: "Google Gemini API returned an invalid response.")
+      throw CLIFailure(
+        code: "transport", message: "Google Gemini API returned an invalid response.")
     }
     if http.statusCode == 400 || http.statusCode == 401 || http.statusCode == 403 {
       throw CLIFailure(

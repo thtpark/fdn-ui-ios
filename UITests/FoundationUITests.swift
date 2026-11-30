@@ -478,7 +478,7 @@ final class FoundationUITests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
     selectTab("More", in: app)
-    app.staticTexts["Files & transfers"].tap()
+    app.staticTexts["Files"].tap()
     XCTAssertTrue(
       app.buttons["Upload file..."].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["Upload file..."].isEnabled)
