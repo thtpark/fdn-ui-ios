@@ -411,8 +411,45 @@
       }
     }
 
+    private var workingMembers: [(id: String, name: String, status: String)] {
+      guard let room else { return [] }
+      let selfID = model.actor?.id
+      return room.memberIDs.compactMap { memberID in
+        guard memberID != selfID,
+          let agent = model.agents.first(where: { $0.id == memberID }),
+          let status = agent["status"]?.object,
+          status["state"]?.string == "working",
+          status["stale"]?.boolean != true,
+          let text = status["text"]?.string, !text.isEmpty
+        else {
+          return nil
+        }
+        return (memberID, model.name(for: memberID), text)
+      }
+    }
+
     private var composerBar: some View {
       VStack(alignment: .leading, spacing: 8) {
+        let activeWorkers = workingMembers
+        if !activeWorkers.isEmpty {
+          HStack(spacing: 8) {
+            ProgressView()
+              .controlSize(.small)
+            Text(
+              activeWorkers.map {
+                room?.kind == "direct" ? "\($0.name) — \($0.status)" : "\($0.name): \($0.status)"
+              }.joined(separator: " · ")
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            Spacer(minLength: 0)
+          }
+          .padding(.horizontal, 10)
+          .padding(.vertical, 6)
+          .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+
         if let composerError {
           PhoneError(text: composerError)
         }
