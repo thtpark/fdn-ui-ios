@@ -137,6 +137,13 @@
           if let time = item["created_at"]?.integer ?? item["updated_at"]?.integer {
             PhoneTimestamp(seconds: time, label: "Recorded")
           }
+          if query.kind == .sessions, let expiry = item["expires_at"]?.integer {
+            if expiry > 0 {
+              PhoneTimestamp(seconds: expiry, label: "Expires")
+            } else if (item["grant_id"]?.string ?? "").isEmpty {
+              Text("Lifetime: Permanent").font(.caption).foregroundStyle(.secondary)
+            }
+          }
           PhoneRecord(value: item)
           if query.kind == .knowledge, let id = item.id {
             PhoneAction(

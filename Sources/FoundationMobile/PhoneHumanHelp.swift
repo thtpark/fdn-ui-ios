@@ -304,7 +304,7 @@
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
             Text(
-              "Founder-only human viewer. Execution continues; input requires an explicit task-safe handoff."
+              "Permanent Founder-only human viewer. Execution continues; input requires an explicit task-safe handoff."
             )
             .font(.caption).foregroundStyle(.secondary)
             if let failure = failure ?? connection.failure { Text(failure).foregroundStyle(.red) }
