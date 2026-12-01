@@ -9,14 +9,80 @@
   import WebKit
 
   @MainActor
-  private final class HumanTerminal: TerminalView {
-    override func copy(_ sender: Any?) {}
-    override func paste(_ sender: Any?) {}
+  private final class HumanTerminal: TerminalView {}
+
+  @MainActor @Observable
+  private final class PhoneBrowserBridge: NSObject {
+    @ObservationIgnored weak var webView: WKWebView?
+    var remoteSize: CGSize?
+    var inputAllowed = false
+    var inputRequested = false
+    var canRequestInput = false
+
+    func reset() {
+      webView = nil
+      remoteSize = nil
+      inputAllowed = false
+      inputRequested = false
+      canRequestInput = false
+    }
+
+    func handleMessage(_ body: Any) {
+      guard let dict = body as? [String: Any], let type = dict["type"] as? String else { return }
+      switch type {
+      case "framebufferSize":
+        if let w = (dict["width"] as? NSNumber)?.doubleValue,
+          let h = (dict["height"] as? NSNumber)?.doubleValue,
+          w > 0, h > 0
+        {
+          remoteSize = CGSize(width: w, height: h)
+        }
+      case "inputState":
+        if let allowed = dict["allowed"] as? Bool { inputAllowed = allowed }
+        if let requested = dict["requested"] as? Bool { inputRequested = requested }
+        if let canReq = dict["canRequest"] as? Bool { canRequestInput = canReq }
+      case "remoteClipboard":
+        if let text = dict["text"] as? String, !text.isEmpty {
+          UIPasteboard.general.string = text
+        }
+      default:
+        break
+      }
+    }
+
+    func pasteFromSystemClipboard() {
+      guard let webView, let text = UIPasteboard.general.string, !text.isEmpty,
+        let encoded = try? JSONEncoder().encode(text),
+        let jsonLiteral = String(data: encoded, encoding: .utf8)
+      else { return }
+      webView.evaluateJavaScript(
+        "window.__fdnPasteClipboard && window.__fdnPasteClipboard(\(jsonLiteral))",
+        completionHandler: nil)
+    }
+
+    func setInput(_ enable: Bool) {
+      webView?.evaluateJavaScript(
+        "window.__fdnSetInput && window.__fdnSetInput(\(enable ? "true" : "false"))",
+        completionHandler: nil)
+    }
+  }
+
+  private final class PhoneWeakViewerScriptHandler: NSObject, WKScriptMessageHandler {
+    weak var bridge: PhoneBrowserBridge?
+    init(bridge: PhoneBrowserBridge?) { self.bridge = bridge }
+    func userContentController(
+      _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
+    ) {
+      MainActor.assumeIsolated {
+        bridge?.handleMessage(message.body)
+      }
+    }
   }
 
   @MainActor @Observable
   private final class PhoneHumanConnection: NSObject, @preconcurrency TerminalViewDelegate {
     let terminal = HumanTerminal(frame: .zero)
+    let browserBridge = PhoneBrowserBridge()
     private(set) var running = false
     private(set) var browser: URL?
     var humanLink: URL?
@@ -85,6 +151,7 @@
         writing?.cancel()
         browser = nil
         humanLink = nil
+        browserBridge.reset()
         terminal.feed(text: "\u{1b}c")
       }
       if mode == "vnc" {
@@ -131,11 +198,22 @@
         }
       }
     }
+    func pasteFromSystemClipboard(mode: String) {
+      if mode == "vnc" {
+        browserBridge.pasteFromSystemClipboard()
+      } else if running, let text = UIPasteboard.general.string, !text.isEmpty {
+        send(source: terminal, data: Array(text.utf8)[...])
+      }
+    }
+
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
     func setTerminalTitle(source: TerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func scrolled(source: TerminalView, position: Double) {}
-    func clipboardCopy(source: TerminalView, content: Data) {}
+    func clipboardCopy(source: TerminalView, content: Data) {
+      guard let text = String(data: content, encoding: .utf8), !text.isEmpty else { return }
+      UIPasteboard.general.string = text
+    }
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
       guard let url = URL(string: link), url.scheme == "https",
@@ -158,28 +236,40 @@
   private struct PhoneHumanBrowser: UIViewRepresentable {
     let url: URL
     let loopback: Bool
+    var bridge: PhoneBrowserBridge? = nil
     let failure: () -> Void
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> WKWebView {
       let configuration = WKWebViewConfiguration()
       configuration.websiteDataStore = .nonPersistent()
       configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+      configuration.ignoresViewportScaleLimits = !loopback
+      if loopback {
+        configuration.userContentController.add(
+          PhoneWeakViewerScriptHandler(bridge: bridge), name: "fdnViewer")
+      }
       let view = WKWebView(frame: .zero, configuration: configuration)
       view.navigationDelegate = context.coordinator
       view.uiDelegate = context.coordinator
       view.isInspectable = false
+      view.scrollView.bounces = !loopback
+      bridge?.webView = view
       view.load(URLRequest(url: url))
       return view
     }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+      context.coordinator.parent = self
+      bridge?.webView = uiView
+    }
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+      uiView.configuration.userContentController.removeScriptMessageHandler(forName: "fdnViewer")
       uiView.stopLoading()
       uiView.loadHTMLString("", baseURL: nil)
       uiView.navigationDelegate = nil
       uiView.uiDelegate = nil
     }
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-      let parent: PhoneHumanBrowser
+      var parent: PhoneHumanBrowser
       init(_ parent: PhoneHumanBrowser) { self.parent = parent }
       func allowed(_ url: URL) -> Bool {
         if parent.loopback {
@@ -225,11 +315,11 @@
       } else if started {
         VStack(alignment: .leading, spacing: 12) {
           Text(help.title).font(.title2.bold())
-          Text("Protected human-only view. No clipboard transfer or transcript logging.")
+          Text("Protected human-only view. No transcript logging.")
             .font(.caption)
           if let failure = failure ?? connection.failure { PhoneError(text: failure) }
           if let url = connection.browser {
-            PhoneHumanBrowser(url: url, loopback: true) {
+            PhoneHumanBrowser(url: url, loopback: true, bridge: connection.browserBridge) {
               connection.failure = "Protected screen navigation was blocked."
             }.id(url)
           } else if let url = connection.humanLink {
@@ -242,6 +332,11 @@
           HStack {
             Button(connection.running ? "Disconnect" : "Close") {
               if connection.running { connection.disconnect() } else { dismiss() }
+            }
+            if connection.running && connection.humanLink == nil {
+              Button("Paste") {
+                connection.pasteFromSystemClipboard(mode: help.mode)
+              }
             }
             Spacer()
           }
@@ -285,7 +380,7 @@
         }
         .navigationTitle("Live sharing")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
-        .sheet(item: $selected) { selection in
+        .fullScreenCover(item: $selected) { selection in
           PhoneSharingViewer(session: session, target: selection.target, mode: selection.mode)
         }
       }
@@ -298,31 +393,118 @@
     let mode: String
     @State private var connection = PhoneHumanConnection()
     @State private var failure: String?
+    @State private var showOptions = false
+    @State private var busyInput = false
     @Environment(\.dismiss) private var dismiss
+
+    private var sharingQuery: ReadQuery { ReadQuery(.sharing, id: target) }
+    private var sessionsQuery: ReadQuery { ReadQuery(.sharingSessions, id: target) }
+    private var selection: JSONValue { session.model.resource(sharingQuery).value ?? .null }
+    private var mySession: JSONValue? {
+      session.model.resource(sessionsQuery).items.first {
+        $0["mode"]?.string == mode && $0["requester_id"]?.string == session.model.actor?.id
+          && ["consented", "active"].contains($0["state"]?.string ?? "")
+      }
+    }
+    private var inputGranted: Bool {
+      if mode == "vnc" && connection.browserBridge.canRequestInput {
+        return connection.browserBridge.inputAllowed
+      }
+      return mySession?["input_granted"]?.boolean == true
+    }
+    private var inputRequested: Bool {
+      if mode == "vnc" && connection.browserBridge.canRequestInput {
+        return connection.browserBridge.inputRequested
+      }
+      return !(mySession?["input_requested_by"]?.string ?? "").isEmpty
+    }
+
     var body: some View {
       NavigationStack {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 12) {
-            Text(
-              "Permanent Founder-only human viewer. Execution continues; input requires an explicit task-safe handoff."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            if let failure = failure ?? connection.failure { Text(failure).foregroundStyle(.red) }
-            if let url = connection.browser {
-              PhoneHumanBrowser(url: url, loopback: true) {
-                connection.failure = "The sharing viewer could not load."
+        VStack(spacing: 0) {
+          if let failure = failure ?? connection.failure {
+            Text(failure)
+              .font(.caption)
+              .foregroundStyle(.red)
+              .padding(.horizontal, 12)
+              .padding(.vertical, 6)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          if mode == "vnc" {
+            ZStack {
+              Color.black.ignoresSafeArea(edges: .bottom)
+              if let url = connection.browser {
+                PhoneHumanBrowser(url: url, loopback: true, bridge: connection.browserBridge) {
+                  connection.failure = "The sharing viewer could not load."
+                }
+                .id(url)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+              } else if connection.running {
+                ProgressView("Connecting to \(session.model.name(for: target))...")
+                  .tint(.white)
+                  .foregroundStyle(.white)
+              } else {
+                ContentUnavailableView(
+                  "Screen disconnected",
+                  systemImage: "display",
+                  description: Text("Tap Close to return to Live sharing."))
               }
-              .frame(minHeight: 420)
             }
-            if mode == "tmux" { HumanTerminalSurface(connection: connection).frame(minHeight: 360) }
-            SharingReview(model: session.model, target: target, allowsOpening: false) { _, _ in }
-          }.padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          } else {
+            HumanTerminalSurface(connection: connection)
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .background(Color.black)
+          }
         }
-        .navigationTitle(mode == "vnc" ? "Selected screen" : "Selected terminal")
+        .navigationTitle(
+          "\(session.model.name(for: target)) · \(mode == "vnc" ? "Screen" : "Terminal")"
+        )
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button(connection.running ? "Disconnect" : "Close") {
               if connection.running { connection.disconnect() } else { dismiss() }
+            }
+          }
+          ToolbarItemGroup(placement: .primaryAction) {
+            if session.model.actor?.founder == true && connection.running {
+              Button {
+                Task { await toggleInput() }
+              } label: {
+                Label(
+                  inputGranted ? "Release" : (inputRequested ? "Waiting..." : "Input"),
+                  systemImage: inputGranted ? "hand.tap.fill" : "hand.tap")
+              }
+              .tint(inputGranted ? .green : .accentColor)
+              .disabled(busyInput || (mode == "tmux" && mySession == nil))
+
+              Button {
+                connection.pasteFromSystemClipboard(mode: mode)
+              } label: {
+                Label("Paste", systemImage: "doc.on.clipboard")
+              }
+              .disabled(!inputGranted)
+            }
+            Button {
+              showOptions = true
+            } label: {
+              Label("Options", systemImage: "slider.horizontal.3")
+            }
+          }
+        }
+        .sheet(isPresented: $showOptions) {
+          NavigationStack {
+            ScrollView {
+              SharingReview(model: session.model, target: target, allowsOpening: false) { _, _ in }
+                .padding()
+            }
+            .navigationTitle("Sharing options")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+              ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { showOptions = false }
+              }
             }
           }
         }
@@ -345,7 +527,64 @@
             }
           } catch { failure = error.localizedDescription }
         }
+        .task(id: connection.running) {
+          guard connection.running else { return }
+          while !Task.isCancelled && connection.running {
+            await session.model.load(sharingQuery)
+            await session.model.load(sessionsQuery)
+            try? await Task.sleep(for: .milliseconds(1500))
+          }
+        }
         .onDisappear { connection.disconnect() }
+      }
+    }
+
+    private func toggleInput() async {
+      failure = nil
+      if mode == "vnc" && connection.browserBridge.canRequestInput {
+        let wantEnable = !(inputGranted || inputRequested)
+        connection.browserBridge.setInput(wantEnable)
+        return
+      }
+      busyInput = true
+      defer { busyInput = false }
+      do {
+        await session.model.load(sharingQuery)
+        await session.model.load(sessionsQuery)
+        let release = inputGranted || inputRequested
+        if !release && mode == "tmux" {
+          let currentTermID = selection["terminal_id"]?.string ?? ""
+          let terminals = selection["terminals"]?.array ?? []
+          let currentTerm = terminals.first { $0.id == currentTermID }
+          if currentTerm?["can_input"]?.boolean != true,
+            let inputCapable = terminals.first(where: { $0["can_input"]?.boolean == true }),
+            let nextID = inputCapable.id
+          {
+            _ = try await session.model.perform(
+              Mutation(
+                .sharingSelect, target: target,
+                body: .object([
+                  "mode": .string("tmux"),
+                  "resource_id": .string(nextID),
+                  "protected": .bool(selection["protected"]?.boolean ?? false),
+                  "reason": .string("Switch to input-capable shell terminal for Founder input"),
+                ]),
+                revision: selection["revision"]?.integer))
+            await session.model.load(sharingQuery)
+            await session.model.load(sessionsQuery)
+          }
+        }
+        guard let live = mySession, let sid = live.id else {
+          throw CLIFailure.invalid("Wait a moment for the sharing session to become active, then retry.")
+        }
+        _ = try await session.model.perform(
+          Mutation(
+            release ? .sharingReleaseInput : .sharingInput,
+            target: sid,
+            revision: live["revision"]?.integer))
+        await session.model.load(sessionsQuery)
+      } catch {
+        failure = error.localizedDescription
       }
     }
   }
