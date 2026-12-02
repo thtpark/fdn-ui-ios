@@ -531,8 +531,20 @@
           guard connection.running else { return }
           while !Task.isCancelled && connection.running {
             await session.model.load(sharingQuery)
-            await session.model.load(sessionsQuery)
-            try? await Task.sleep(for: .milliseconds(1500))
+            if mode != "vnc" || showOptions || !connection.browserBridge.canRequestInput {
+              await session.model.load(sessionsQuery)
+            }
+            let delayMs =
+              (mode == "vnc" && connection.browser != nil && !showOptions) ? 10_000 : 1_500
+            try? await Task.sleep(for: .milliseconds(delayMs))
+          }
+        }
+        .onChange(of: showOptions) { _, opened in
+          if opened && connection.running {
+            Task {
+              await session.model.load(sharingQuery)
+              await session.model.load(sessionsQuery)
+            }
           }
         }
         .onDisappear { connection.disconnect() }
