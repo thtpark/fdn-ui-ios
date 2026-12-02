@@ -30,7 +30,7 @@
       guard modelSelectionAllowed else { return false }
       return session.manualAvailable
         || (session.foreground && request.kind == .messageRead && model.messageReadAvailable)
-        || (session.foreground && request.kind == .signInRequest
+        || (session.foreground && [.signInRequest, .usageReset].contains(request.kind)
           && model.founderAgentControlsAvailable)
         || (session.foreground && model.connected && model.actor?.founder == true
           && request.kind == .mode && draft.choice == "manual")
@@ -184,6 +184,7 @@
       [
         .taskEdit, .taskAssign, .taskProvider, .taskStatus, .taskApprove, .taskVerify, .taskStop,
         .taskWithdraw, .taskArchive, .note, .projectEdit, .mode, .preferences, .signInRequest,
+        .usageReset,
         .publicationEdit,
       ].contains(request.kind)
     }
@@ -449,6 +450,14 @@
               Text(model.name(for: id)).tag(id)
             }
           }
+        }
+      case .usageReset:
+        Section("Reset credit usage counter") {
+          Text("Target: \(model.name(for: request.target))").font(.headline)
+          Text(
+            "Resets this agent's displayed active credit and token counter to 0. Historical invocation usage records remain preserved for Founder date-range queries."
+          )
+          .font(.footnote).foregroundStyle(.secondary)
         }
       case .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
         Section {

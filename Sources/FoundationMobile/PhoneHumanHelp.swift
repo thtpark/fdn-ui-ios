@@ -575,7 +575,8 @@
           }
         }
         guard let live = mySession, let sid = live.id else {
-          throw CLIFailure.invalid("Wait a moment for the sharing session to become active, then retry.")
+          throw CLIFailure.invalid(
+            "Wait a moment for the sharing session to become active, then retry.")
         }
         _ = try await session.model.perform(
           Mutation(

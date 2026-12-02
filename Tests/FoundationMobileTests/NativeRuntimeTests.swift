@@ -47,6 +47,8 @@ final class NativeRuntimeTests: XCTestCase {
     XCTAssertTrue(guide.data["content"]?.string?.contains("discussion show") == true)
     XCTAssertTrue(guide.data["content"]?.string?.contains("file transfer") == true)
     XCTAssertTrue(guide.data["content"]?.string?.contains("publication versions") == true)
+    XCTAssertTrue(guide.data["content"]?.string?.contains("agent usage-query") == true)
+    XCTAssertTrue(guide.data["content"]?.string?.contains("agent usage-reset") == true)
     let status = try await native.status()
     XCTAssertEqual(status["state"]?.string, "inactive")
     XCTAssertEqual(status["controller"]?.boolean, false)
@@ -127,6 +129,24 @@ final class NativeRuntimeTests: XCTestCase {
           "reason": .string("Switch Agent2 Antigravity account to API key from iPhone"),
         ])))
     XCTAssertEqual(signInProposal.state, .accepted)
+
+    // Founder on mobile can query credit usages by date range and reset an agent's counter even in AI mode.
+    let now = Int64(Date().timeIntervalSince1970)
+    let queried = try await session.model.queryUsage(
+      start: String(now - 86_400), end: String(now + 60))
+    XCTAssertEqual(queried.totals.credits, "1.7")
+
+    let resetProposal = try await session.model.perform(
+      Mutation(
+        .usageReset, target: PreviewIDs.atlas,
+        body: .object(["reason": .string("Reset Atlas counter from iPhone")]),
+        revision: 1))
+    XCTAssertEqual(resetProposal.state, .accepted)
+    XCTAssertEqual(resetProposal.result?["totals"]?["credits"]?.string, "0")
+
+    let historical = try await session.model.queryUsage(
+      start: String(now - 86_400), end: String(now + 60))
+    XCTAssertEqual(historical.totals.credits, "1.7")
 
     await session.close()
     try FileManager.default.removeItem(at: root)

@@ -15,6 +15,8 @@
             Label("AI Chat", systemImage: "sparkles")
           }
           .accessibilityIdentifier("more-open-chat")
+          NavigationLink("Credit usage", value: MobileDestination.usage)
+            .accessibilityIdentifier("more-open-usage")
         }
         NavigationLink("Agent diagnostics", value: MobileDestination.diagnostics)
         Section("Shared Foundation") {
@@ -121,6 +123,10 @@
                   "local": "Local",
                 ][provider] ?? provider
               Text(modelName.isEmpty ? label : "\(label) · \(modelName)")
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            if let usageText = CreditUsageFormatting.compactSummary(from: item) {
+              Label(usageText, systemImage: "creditcard")
                 .font(.caption).foregroundStyle(.secondary)
             }
           }
@@ -245,8 +251,34 @@
           }
           PhoneRecord(value: agent)
         }
+        Section("Credit usage") {
+          AgentCreditUsageCard(
+            model: session.model,
+            agentID: id,
+            onReset: { basis in
+              session.model.editor = .init(.usageReset, target: id, basis: basis)
+            },
+            onOpenDateRange: {
+              session.navigation.openCreditUsage(agentID: id, model: session.model)
+            })
+        }
         PhoneAgentEnvironment(session: session, agentID: id)
       }.navigationTitle("Agent")
+    }
+  }
+
+  struct PhoneCreditUsage: View {
+    let session: MobileSession
+    var body: some View {
+      ScrollView {
+        FounderCreditUsageExplorer(model: session.model) { agentID, basis in
+          session.model.editor = .init(.usageReset, target: agentID, basis: basis)
+        }
+        .padding(16)
+      }
+      .background(Color(.systemGroupedBackground))
+      .navigationTitle("Credit usage")
+      .navigationBarTitleDisplayMode(.inline)
     }
   }
 

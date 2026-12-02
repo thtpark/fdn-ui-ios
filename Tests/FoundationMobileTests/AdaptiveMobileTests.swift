@@ -69,6 +69,10 @@ struct AdaptiveMobileTests {
       screen.queries == [
         ReadQuery(.agent, id: PreviewIDs.atlas), ReadQuery(.environment, id: PreviewIDs.atlas),
       ])
+    session.navigation.openCreditUsage(agentID: PreviewIDs.atlas, model: session.model)
+    #expect(session.model.selectedUsageAgentID == PreviewIDs.atlas)
+    #expect(session.navigation[path: .more].last == .usage)
+    #expect(session.navigation.screen(model: session.model).section == .usage)
   }
   @Test
   func navigationKeepsIndependentPathsFiltersAndTaskSections() throws {

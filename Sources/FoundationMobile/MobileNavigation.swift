@@ -24,6 +24,7 @@ enum MobileDestination: Hashable {
   case room(String)
   case records(ReadQuery, title: String)
   case agent(String)
+  case usage
   case diagnostics
   case agentDiagnostics(String)
   case project(String)
@@ -114,6 +115,12 @@ final class MobileNavigation {
     if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
   }
 
+  func openCreditUsage(agentID: String = "", model: AppModel) {
+    model.selectedUsageAgentID = agentID
+    let destination = MobileDestination.usage
+    if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
+  }
+
   func navigateFromChat(section: WorkspaceSection, model: AppModel) {
     switch section {
     case .overview:
@@ -150,6 +157,9 @@ final class MobileNavigation {
       } else {
         paths[.more] = [.records(ReadQuery(.agents), title: "Agents")]
       }
+    case .usage:
+      tab = .more
+      paths[.more] = [.usage]
     case .projects:
       tab = .more
       if let id = model.selectedProjectID, !id.isEmpty {
@@ -247,6 +257,8 @@ final class MobileNavigation {
       case .agent(let id):
         return MobileScreen(
           section: .agents, queries: [ReadQuery(.agent, id: id), ReadQuery(.environment, id: id)])
+      case .usage:
+        return MobileScreen(section: .usage, queries: [ReadQuery(.agents)])
       case .diagnostics, .agentDiagnostics:
         return MobileScreen(section: .diagnostics, queries: [])
       case .project(let id):

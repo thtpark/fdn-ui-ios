@@ -127,6 +127,7 @@
             case .records(let query, let title):
               PhoneRecords(session: session, query: query, title: title)
             case .agent(let id): PhoneAgent(session: session, id: id)
+            case .usage: PhoneCreditUsage(session: session)
             case .diagnostics:
               ScrollView {
                 AgentDiagnosticsBrowser(model: session.model, controlsEnabled: session.foreground)
@@ -210,6 +211,13 @@
                 Text(actor.founder ? "Founder" : "Agent").foregroundStyle(.secondary)
               }
               LabeledContent("Mode", value: actor.mode == "ai" ? "AI" : "Manual")
+              LabeledContent(
+                "Credit usage",
+                value: CreditUsageFormatting.compactSummary(from: actor.raw) ?? "0 credits")
+              if actor.founder {
+                NavigationLink("Credit usage & resets", value: MobileDestination.usage)
+                  .accessibilityIdentifier("home-open-usage")
+              }
             }
             LabeledContent(
               "Foreground connection", value: model.connected ? "Connected" : "Not connected")
