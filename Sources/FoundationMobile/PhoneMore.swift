@@ -45,6 +45,11 @@
           NavigationLink(
             "Founder devices",
             value: MobileDestination.records(ReadQuery(.devices), title: "Founder devices"))
+          if session.model.actor?.founder == true {
+            NavigationLink(
+              "Server retention",
+              value: MobileDestination.records(ReadQuery(.retention), title: "Server retention"))
+          }
           NavigationLink(
             "Sessions",
             value: MobileDestination.records(ReadQuery(.sessions), title: "Session metadata"))

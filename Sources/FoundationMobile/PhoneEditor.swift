@@ -182,7 +182,8 @@
 
     private var needsReason: Bool {
       [
-        .taskEdit, .taskAssign, .taskProvider, .taskStatus, .taskApprove, .taskVerify, .taskStop,
+        .taskEdit, .taskRecurrence, .taskRecurrenceReconcile, .taskAssign, .taskProvider,
+        .taskStatus, .taskApprove, .taskVerify, .taskStop,
         .taskWithdraw, .taskArchive, .note, .projectEdit, .mode, .preferences, .signInRequest,
         .usageReset,
         .publicationEdit,
@@ -239,6 +240,13 @@
               text: Binding(
                 get: { draft.relatedTaskID ?? "" },
                 set: { draft.relatedTaskID = $0.isEmpty ? nil : $0 }))
+            Toggle("Repetitive parent", isOn: $draft.repetitive)
+            if draft.repetitive {
+              Toggle("Configure schedule now", isOn: $draft.configureRecurrence)
+              if draft.configureRecurrence {
+                mobileRecurrenceControls
+              }
+            }
             DisclosureGroup("Preferred provider & model (optional)") { providerFields }
           }
         }
@@ -459,6 +467,26 @@
           )
           .font(.footnote).foregroundStyle(.secondary)
         }
+      case .taskRecurrence:
+        Section("Recurring schedule") {
+          mobileRecurrenceControls
+          Text("Schedule edits increment schedule revision and require fresh specification sign-off.")
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+      case .taskRecurrenceReconcile:
+        Section("Reconcile restored schedule") {
+          DatePicker(
+            "Effective from",
+            selection: Binding(
+              get: { Date(timeIntervalSince1970: TimeInterval(draft.reconcileEffectiveFromAt)) },
+              set: { draft.reconcileEffectiveFromAt = Int64($0.timeIntervalSince1970) }),
+            displayedComponents: [.date, .hourAndMinute])
+          TextField(
+            "Skip period keys (comma separated)", text: $draft.reconcileSkipPeriodKeys)
+          Text(
+            "Clears post-restore reconcile_required after confirming whether prior periods ran externally."
+          ).font(.footnote).foregroundStyle(.secondary)
+        }
       case .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
         Section {
           PhoneError(
@@ -466,6 +494,34 @@
         }
 
       }
+    }
+
+    @ViewBuilder private var mobileRecurrenceControls: some View {
+      Picker("Cadence", selection: $draft.recurrenceCadence) {
+        ForEach(["hourly", "daily", "weekly", "monthly"], id: \.self) {
+          Text($0.capitalized).tag($0)
+        }
+      }
+      Stepper("Every \(draft.recurrenceInterval)", value: $draft.recurrenceInterval, in: 1...366)
+      TextField("IANA timezone (e.g. UTC)", text: $draft.recurrenceTimezone)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+      if draft.recurrenceCadence != "hourly" {
+        Stepper("Hour: \(draft.recurrenceHour)", value: $draft.recurrenceHour, in: 0...23)
+      }
+      Stepper("Minute: \(draft.recurrenceMinute)", value: $draft.recurrenceMinute, in: 0...59)
+      if draft.recurrenceCadence == "monthly" {
+        Stepper("Day of month: \(draft.recurrenceMonthDay)", value: $draft.recurrenceMonthDay, in: 1...31)
+      }
+      Picker("Missed periods", selection: $draft.recurrenceMissedPolicy) {
+        Text("Skip missed").tag("skip")
+        Text("Bounded catch-up").tag("catch-up")
+      }
+      if draft.recurrenceMissedPolicy == "catch-up" {
+        Stepper("Max catch-up: \(draft.recurrenceMaxCatchUp)", value: $draft.recurrenceMaxCatchUp, in: 1...32)
+      }
+      Toggle("Inherit readiness approval", isOn: $draft.recurrenceInheritReadiness)
+      Toggle("Require prior child terminal", isOn: $draft.recurrenceRequirePriorTerminal)
+      Toggle("Pause schedule", isOn: $draft.recurrencePaused)
     }
 
     private var providerFields: some View {
