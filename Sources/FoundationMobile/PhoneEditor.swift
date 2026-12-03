@@ -470,8 +470,10 @@
       case .taskRecurrence:
         Section("Recurring schedule") {
           mobileRecurrenceControls
-          Text("Schedule edits increment schedule revision and require fresh specification sign-off.")
-            .font(.footnote).foregroundStyle(.secondary)
+          Text(
+            "Schedule edits increment schedule revision and require fresh specification sign-off."
+          )
+          .font(.footnote).foregroundStyle(.secondary)
         }
       case .taskRecurrenceReconcile:
         Section("Reconcile restored schedule") {
@@ -510,14 +512,17 @@
       }
       Stepper("Minute: \(draft.recurrenceMinute)", value: $draft.recurrenceMinute, in: 0...59)
       if draft.recurrenceCadence == "monthly" {
-        Stepper("Day of month: \(draft.recurrenceMonthDay)", value: $draft.recurrenceMonthDay, in: 1...31)
+        Stepper(
+          "Day of month: \(draft.recurrenceMonthDay)", value: $draft.recurrenceMonthDay, in: 1...31)
       }
       Picker("Missed periods", selection: $draft.recurrenceMissedPolicy) {
         Text("Skip missed").tag("skip")
         Text("Bounded catch-up").tag("catch-up")
       }
       if draft.recurrenceMissedPolicy == "catch-up" {
-        Stepper("Max catch-up: \(draft.recurrenceMaxCatchUp)", value: $draft.recurrenceMaxCatchUp, in: 1...32)
+        Stepper(
+          "Max catch-up: \(draft.recurrenceMaxCatchUp)", value: $draft.recurrenceMaxCatchUp,
+          in: 1...32)
       }
       Toggle("Inherit readiness approval", isOn: $draft.recurrenceInheritReadiness)
       Toggle("Require prior child terminal", isOn: $draft.recurrenceRequirePriorTerminal)
