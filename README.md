@@ -143,67 +143,43 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
-The package links Foundation **0.3.41 development source**. Its generated
-runtime source manifest records the exact commit/dirty state and source digest.
-Application/API schema 2, native protocol 2 and local SQL1 remain unchanged;
-server SQL10 moves private live file bytes to Foundation-host UID-ACL storage,
-preserving SQL9 publications/file metadata and existing recovery evidence.
-Shared native downloads retain a verified/synced app-local copy before receipt;
-the embedded CLI requires that private local path and never sends it to Foundation.
-No installed Foundation services are updated by this app.
-The environment/announcement DTO additions change the locked native payload
-fingerprint: server, identity proxies/receivers and clients must use compatible
-programs. New commands are not a downgrade or identity-recovery workaround.
+`scripts/build-runtime.sh` builds the source-bound Go XCFramework from the
+sibling `../fdn` checkout (`0.3.80`, API/schema 2, native protocol 2, server
+SQL15, local SQL1) and records the exact version, commit, dirty state and source
+digest in `Artifacts/FoundationRuntime.source.json`. Shared native downloads
+retain a verified/synced app-local copy before receipt; the embedded CLI
+requires that private local path and never sends it to Foundation. Additive
+native DTO updates change the locked payload fingerprint, so server, identity
+proxies/receivers and clients must run compatible versions; this app never
+updates installed Foundation services or rotates keys as a compatibility
+workaround.
 
 - Actual CLI reads/manual dispatch and durable exact proposals run inside the
   app-linked Go framework. The adapted service host manages foreground
   identity/owner lifecycle, not the desktop `agent-service serve` controller.
-- Pinned in-process SSH, inner mutual TLS and native protobuf are retained.
-  An app-private capability attachment reuses the identity proxy's existing
-  method/path/principal checks, without a fake Unix peer or TCP control listener.
-  An iOS-only inode-pinned private-root capability accommodates Apple-managed
-  sandbox ancestors while retaining owner-only files and rejecting child/path
-  substitution. Desktop private-state ancestry checks remain unchanged.
+- Pinned in-process SSH, inner mutual TLS and native protobuf are retained,
+  selecting host-key algorithms from the configured endpoint's pins (supporting
+  Ed25519, RSA-SHA2, hashed/rotating pins and host-certificate CAs). An
+  app-private capability attachment reuses the identity proxy's existing
+  method/path/principal checks without a fake Unix peer or TCP control listener,
+  and an iOS-only inode-pinned private-root capability accommodates Apple-managed
+  sandbox ancestors while retaining owner-only files.
 - Shared [FoundationCore](../fdn-ui-macos/Sources/FoundationCore) owns DTOs,
   commands, editors, threaded projections, paging, manual policy and protected
   draft/proposal persistence. No second Swift business API or authoritative
   database is introduced.
-- One bounded, blocking in-process observer delivers active-interest snapshots.
-  There is no UI polling loop or subprocess per command.
+- One bounded, blocking in-process observer delivers active-interest snapshots
+  without a UI polling loop or subprocess per command. Replacing visible
+  interests cancels only the superseded subscription without closing the shared
+  observer, while background/explicit shutdown cancels and joins it cleanly.
 - Fresh messages and human replies request a response by default, with explicit
-  opt-out and unchanged restored drafts/proposals. AI-mode recipients use their
-  AI under existing gates; manual-mode recipients await a human. The phone does
-  not run the recipient's provider or create another controller.
-- Foundation 0.3.14 source adds contextual later-thread/comment replies,
-  source-bound Adhoc action records and a non-interrupting Founder warning after
-  100 AI round trips. These run on the recipient's desktop controller/server,
-  not on the phone; older installations need a separately authorized upgrade.
+  opt-out and unchanged restored drafts/proposals. AI-mode recipients and
+  source-bound Adhoc actions run on the recipient's desktop controller/server,
+  not on the phone.
 
 No Mac relay, copied desktop keys/provider authentication, process-global HOME
 changes, second controller/work slot, provider inference, native control receiver
 or desktop-health publisher is used.
-
-### Pinned SSH negotiation (build 8)
-
-The embedded client selects host-key algorithms from the configured endpoint's
-existing pins. This fixes an Ed25519-pinned connection to an SSH server that also
-offers ECDSA/RSA keys, without changing trust or disabling host-key verification.
-RSA-SHA2, hashed/rotating pins and host-certificate CAs remain supported.
-An SSH permission denial does not itself prove device revocation.
-Update the existing app to preserve prepared/enrolled keys and local proposals;
-this client fix requires no reinstallation, new enrollment or server SSH change.
-Development builds and fixtures remain distinct from signed distribution and
-physical-phone connection verification.
-
-### Foreground observation (build 9)
-
-Replacing visible interests may cancel an older subscription request without
-closing the app's shared observer. This fixes the internal/closed-pipe failure
-that left cached reads available but disabled message, comment and task editing.
-Already-cancelled interests do not dispatch; background/explicit shutdown still
-cancels and joins the observer. Publishing remains gated on a healthy live
-connection and freshly authoritative manual mode. Prepared keys, enrollment,
-exact proposals and the SSH fix from build 8 remain unchanged.
 
 ## Files, publications and inline media
 
@@ -353,25 +329,25 @@ Destructive-action and unsaved-change confirmations remain unchanged.
 
 - Home: identity, passive agent-wide mode, foreground connectivity, loaded-scope
   attention, shared task observations and manual entry points.
-- Tasks: Board/List, compact issue metadata, saved filters, full description/
-  criteria, adaptive inspector, combined filtered activity with reply context,
-  runs/results, and retained history/policy/technical disclosures.
-- Inbox: Pending/Received/Sent, distinct conversations with the same agent,
-  original-message context across pages, dated replies and per-message actions.
-  Displayed incoming bodies automatically acknowledge reading separately from
-  response/disposition. iOS 18+ uses scroll-viewport visibility; iOS 17 uses body
-  appearance. Background fetches, mailbox rows, sent messages and protected
-  runtime controls remain unacknowledged. Reading works in either mode without
-  provider checks or publishing authority; uncertain exact proposals are retained
-  for deliberate reconciliation, never automatically retried.
-  Successful automatic receipts update the timestamp without a modal success
-  alert; errors, warnings and uncertain outcomes remain visible.
-  Consecutive replies retain the other party even after this actor's own reply.
+- Chat: direct Founder AI chat, Keychain-stored provider keys, command
+  confirmation for irreversible actions and background turn continuity.
+- Tasks: Board/List, compact issue metadata, saved filters, recurring task
+  schedules and occurrences, full description/criteria, adaptive inspector,
+  combined filtered activity with reply context, runs/results, and retained
+  history/policy/technical disclosures.
+- Messages: realtime 1:1, group and project rooms alongside conversation
+  threads, inline media and file sharing, reply quotes, `@mention` targeting,
+  and per-member read receipts. Displayed incoming bodies automatically
+  acknowledge reading separately from response/disposition (scroll-viewport
+  visibility on iOS 18+, body appearance on iOS 17) without modal success
+  alerts; background fetches, list rows, sent messages and protected runtime
+  controls remain unacknowledged.
 - Notes: company/project/agent documents, timestamps, revisions, history and
   intentional publishing.
-- More: agents/projects, activity/mentions, Founder-device metadata, private
-  phone-local knowledge, saved diagnostics, session/grant metadata, offline
-  guide, retained proposals and explicit unsupported capabilities.
+- More: agents/projects, credit usage explorer and counter reset, Finder-style
+  files and publications, activity/mentions, Founder-device metadata, private
+  phone-local knowledge, saved diagnostics, unified terminal/screen sharing,
+  offline guide, retained proposals and explicit unsupported capabilities.
 - Native editor sheets: Cancel, dirty-change confirmation, draft preservation,
   keyboard-safe text inputs and fresh manual/identity/revision checks. Exact
   lost-response proposals are retained for deliberate reconciliation; no
@@ -424,55 +400,15 @@ Go tests cover pinned embedded SSH, private-attachment/proxy boundaries, key
 preparation, cancellation and unsupported-capability rejection. macOS core
 regressions remain part of the change's acceptance.
 
-### App 0.2.0 adaptive checkpoint
+Local compilation and simulator fixtures are **not** proof of an enrolled
+physical phone, physical folding/hinge transitions, protected-data/network/
+force-kill recovery, live provider behavior, signed installation, production
+suitability or App Store acceptance. Those remain separate gates. The phone
+cannot execute providers, task claims, shells, Git tools, desktop workspaces/
+inventory, host services or native maintenance/upgrade receivers.
 
-Observed with Xcode 27.1 / Swift 6.4 on an arm64 Mac:
+## Companion references
 
-- All three Swift/C/Go tests and four Swift Testing tests passed, including six
-  parameterized task-section cases and controlled rapid reactivation.
-- All three native iPhone iOS 27.0 tests passed, covering setup, navigation,
-  rotation, retained detail/drafts, reactivation and dirty cancellation.
-- The actual iPhone Duo simulator on iOS 27.1 passed two navigation/editor tests
-  and a dark-mode/accessibility-large test measuring nonoverlapping, hittable
-  action targets of at least 44 by 44 points.
-- A separate iPad simulator passed detail/draft retention and reactivation
-  through rotation, with no settled-screen overlap reported.
-- Simulator and unsigned device builds passed at the unchanged iOS 17 floor;
-  strict formatting, record-identity checks and documentation links passed.
-
-The public simulator geometry command rejected arbitrary screen-size changes
-on the tested destinations ("No mode found"). Rotation/current Duo side-bar
-layouts were tested; physical folding, arbitrary window resizing and hardware
-hinge transitions remain separate acceptance, not inferred from these checks.
-Only the missing compatible iOS 27.1 simulator runtime was installed for Duo;
-no live Foundation identity/server/provider was used.
-
-### Original app 0.1.0 checkpoint
-
-Observed locally before the adaptive revision:
-
-- All Foundation static, unit (including mobile), integration, e2e and stress
-  suites and the locked protocol check passed.
-- All 45 macOS Swift regressions passed without skips against explicitly built
-  current-source CLI/observer fixtures.
-- Three actual Swift/C/Go bridge and foreground-proposal tests passed.
-- Two native iPhone simulator interaction tests passed: actual independent
-  key/public-request preparation without enrollment/network, and preview
-  navigation/threading/worklog separation/dirty cancellation.
-- Simulator and unsigned device app bundles built and report version 0.1.0.
-  The iPad split-navigation preview also ran and was visually inspected.
-
-Local compilation and fixtures are **not** proof of an enrolled physical phone,
-protected-data/network/force-kill recovery, live provider behavior, signed
-installation, production suitability or App Store acceptance. Those remain
-separate gates. The phone cannot execute providers, task claims, shells, Git
-tools, desktop workspaces/inventory, host services or
-native maintenance/reset/upgrade controls.
-
-## Design and source references
-
-- [Implementation plan and remaining qualification gates](PLAN.md)
-- [Mobile layouts and interaction contract](UI_SPEC.md)
-- [Original six-screen visual draft](designs/screens.svg)
+- [Local Xcode reference skills](xcode-skills)
 - [macOS app and shared core](../fdn-ui-macos/README.md)
 - [Foundation development and native contracts](../fdn/DEVELOPMENT.md)
