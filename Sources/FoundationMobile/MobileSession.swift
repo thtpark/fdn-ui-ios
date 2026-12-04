@@ -15,6 +15,8 @@ public final class MobileSession {
 
   public private(set) var model: AppModel
   public let preview: Bool
+  public let screenshots: Bool
+  public let screenshotPage: String?
   public let root: URL
   let navigation = MobileNavigation()
   public private(set) var foreground = false
@@ -31,6 +33,7 @@ public final class MobileSession {
   @ObservationIgnored private var desiredForeground = false
   @ObservationIgnored private var suspensionTask: Task<Void, Never>?
   @ObservationIgnored private var connectionTask: Task<Void, Never>?
+  @ObservationIgnored private var appliedScreenshotPage = false
   #if os(iOS)
     @ObservationIgnored private let backgroundKeepalive = MobileBackgroundKeepalive()
   #endif
@@ -38,39 +41,76 @@ public final class MobileSession {
   @ObservationIgnored private let suppliedChatModelClient: (any ChatModelClient)?
   private let store: PrivateStore
   private let settings: ConnectionSettings
+  private var usesMockTransport: Bool { preview || screenshots }
 
   public init(
     preview: Bool = false,
+    screenshots: Bool = false,
+    screenshotPage: String? = nil,
     root: URL? = nil,
     client: (any AgentCLI)? = nil,
     credentialStore: (any MobileChatCredentialStoring)? = nil,
     chatModelClient: (any ChatModelClient)? = nil
   ) {
     self.preview = preview
+    self.screenshots = screenshots
+    self.screenshotPage = screenshotPage
+    if screenshots {
+      if screenshotPage == "tasks-board" {
+        UserDefaults.standard.set(TaskViewMode.board.rawValue, forKey: "foundation.tasks.viewMode")
+      } else if screenshotPage == "tasks-list" {
+        UserDefaults.standard.set(TaskViewMode.list.rawValue, forKey: "foundation.tasks.viewMode")
+      } else if screenshotPage == "shared-files" {
+        UserDefaults.standard.set(
+          SharedFileViewMode.icons.rawValue, forKey: "foundation.mobile.files.viewMode")
+      }
+    }
+    let mockMode = preview || screenshots
     let location =
       root
-      ?? (preview
-        ? FileManager.default.temporaryDirectory.appendingPathComponent(
-          "FoundationPhonePreview-\(UUID().uuidString)")
+      ?? (mockMode
+        ? FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+          .appendingPathComponent(
+            "FoundationPhone\(screenshots ? "Screenshots" : "Preview")-\(UUID().uuidString)")
         : PrivateStore.defaultRoot)
     self.root = location
-    let resolvedCredentials: any MobileChatCredentialStoring =
-      credentialStore
-      ?? (preview ? InMemoryMobileChatCredentialStore() : KeychainMobileChatCredentialStore())
+    let resolvedCredentials: any MobileChatCredentialStoring
+    if let credentialStore {
+      resolvedCredentials = credentialStore
+    } else if screenshots {
+      resolvedCredentials = InMemoryMobileChatCredentialStore(
+        initial: AppStoreDemoData.credentialConfigs)
+    } else if preview {
+      resolvedCredentials = InMemoryMobileChatCredentialStore()
+    } else {
+      resolvedCredentials = KeychainMobileChatCredentialStore()
+    }
     self.credentialStore = resolvedCredentials
     self.suppliedChatModelClient = chatModelClient
     settings = ConnectionSettings(
       executable: "/embedded/FoundationRuntime",
       configuration: location.appendingPathComponent("Runtime/config.json").path)
     store = PrivateStore(root: location.appendingPathComponent("Drafts", isDirectory: true))
-    let resolvedChatClient: (any ChatModelClient)? =
-      chatModelClient
-      ?? (preview ? nil : MobileChatModelClient(credentialStore: resolvedCredentials))
+    let resolvedClient: (any AgentCLI)? =
+      client ?? (screenshots ? AppStoreDemoCLI() : nil)
+    let resolvedChatClient: (any ChatModelClient)?
+    if let chatModelClient {
+      resolvedChatClient = chatModelClient
+    } else if screenshots {
+      resolvedChatClient = AppStoreDemoChatModelClient()
+    } else if preview {
+      resolvedChatClient = nil
+    } else {
+      resolvedChatClient = MobileChatModelClient(credentialStore: resolvedCredentials)
+    }
     let initialModel = AppModel(
-      preview: preview, settings: settings, privateStore: store, client: client,
+      preview: preview, settings: settings, privateStore: store, client: resolvedClient,
       chatModelClient: resolvedChatClient)
     model = initialModel
     bindChatNavigation(to: initialModel)
+    if screenshots {
+      navigation.taskFilters.mine = false
+    }
   }
 
   private func bindChatNavigation(to target: AppModel) {
@@ -187,7 +227,7 @@ public final class MobileSession {
         hasActiveWork: model.hasActiveBackgroundWork)
     #endif
     if model.connected {
-      if !preview, let runtime {
+      if !usesMockTransport, let runtime {
         let status = try? await runtime.status()
         let isReady =
           status?["ready"]?.boolean == true || status?["state"]?.string == "active"
@@ -200,7 +240,7 @@ public final class MobileSession {
       }
       model.ensureObserving()
       await model.refreshCurrent()
-    } else if preview || desiredConnection {
+    } else if usesMockTransport || desiredConnection {
       await connect()
     }
   }
@@ -245,10 +285,21 @@ public final class MobileSession {
       connectionTask = nil
     }
     do {
-      if preview {
+      if usesMockTransport {
+        if screenshots && !appliedScreenshotPage {
+          try await AppStoreDemoData.seedStore(
+            store, settings: settings, now: Int64(Date().timeIntervalSince1970))
+        }
         model.setVisible(true)
         model.sceneForeground = foreground
         await model.connect()
+        if screenshots && !appliedScreenshotPage {
+          appliedScreenshotPage = true
+          await model.load(ReadQuery(.tasks))
+          await model.load(ReadQuery(.run, id: AppStoreDemoIDs.mtlsRun))
+          await model.refreshChatProviders()
+          applyInitialScreenshotPageIfNeeded()
+        }
       } else {
         let native = try await native()
         guard foreground, phaseGeneration == token else { throw CancellationError() }
@@ -332,7 +383,7 @@ public final class MobileSession {
   }
 
   public func prepareIdentity() async {
-    guard !busy, !preview else { return }
+    guard !busy, !usesMockTransport else { return }
     busy = true
     setupError = nil
     defer { busy = false }
@@ -346,12 +397,12 @@ public final class MobileSession {
   }
 
   public func prepareOffline() async {
-    guard !preview else { return }
+    guard !usesMockTransport else { return }
     do { _ = try await native() } catch { setupError = error.localizedDescription }
   }
 
   public func importProfile(_ data: Data) async {
-    guard !busy, !preview else { return }
+    guard !busy, !usesMockTransport else { return }
     busy = true
     setupError = nil
     defer { busy = false }
@@ -364,6 +415,91 @@ public final class MobileSession {
       try await native.connect(profile: data)
       runtimeStatus = try await native.status()
     } catch { setupError = error.localizedDescription }
+  }
+
+  public func applyScreenshotPage(_ page: String) {
+    switch page {
+    case "home":
+      navigation.tab = .home
+      navigation.paths[.home] = []
+    case "chat":
+      model.selectedChatID = AppStoreDemoIDs.mainChatID
+      model.selectedChatProvider = "gemini"
+      model.selectedChatModel = "gemini-2.5-pro"
+      navigation.tab = .chat
+      navigation.paths[.chat] = []
+    case "chat-confirm":
+      model.selectedChatID = AppStoreDemoIDs.confirmChatID
+      model.selectedChatProvider = "gemini"
+      model.selectedChatModel = "gemini-2.5-pro"
+      navigation.tab = .chat
+      navigation.paths[.chat] = []
+      Task {
+        await model.sendChatPrompt("Reset Kestrel runtime before switching to bf16")
+      }
+    case "tasks-list":
+      UserDefaults.standard.set(TaskViewMode.list.rawValue, forKey: "foundation.tasks.viewMode")
+      navigation.taskFilters.mine = false
+      navigation.tab = .tasks
+      navigation.paths[.tasks] = []
+    case "tasks-board":
+      UserDefaults.standard.set(TaskViewMode.board.rawValue, forKey: "foundation.tasks.viewMode")
+      navigation.taskFilters.mine = false
+      navigation.tab = .tasks
+      navigation.paths[.tasks] = []
+    case "task-detail":
+      navigation.taskFilters.mine = false
+      let listQuery = navigation.taskQuery(actorID: model.actor?.id)
+      navigation.taskSections[AppStoreDemoIDs.mtlsTask] = .activity
+      navigation.tab = .tasks
+      navigation.paths[.tasks] = [.task(AppStoreDemoIDs.mtlsTask, list: listQuery)]
+    case "messages":
+      model.roomFilter = "all"
+      navigation.tab = .messages
+      navigation.paths[.messages] = []
+    case "room-conversation":
+      navigation.tab = .messages
+      navigation.paths[.messages] = [.room(AppStoreDemoIDs.atlasRoom)]
+    case "agent-detail":
+      navigation.tab = .more
+      navigation.paths[.more] = [
+        .records(ReadQuery(.agents), title: "Agents"),
+        .agent(AppStoreDemoIDs.atlas),
+      ]
+    case "agent-diagnostics":
+      navigation.tab = .more
+      navigation.paths[.more] = [
+        .records(ReadQuery(.agents), title: "Agents"),
+        .agent(AppStoreDemoIDs.atlas),
+        .agentDiagnostics(AppStoreDemoIDs.atlas),
+      ]
+    case "credit-usage":
+      model.selectedUsageAgentID = ""
+      navigation.tab = .more
+      navigation.paths[.more] = [.usage]
+    case "shared-notes":
+      navigation.noteScope = "company"
+      navigation.tab = .more
+      navigation.paths[.more] = [.notes]
+    case "shared-files":
+      UserDefaults.standard.set(
+        SharedFileViewMode.icons.rawValue, forKey: "foundation.mobile.files.viewMode")
+      navigation.tab = .more
+      navigation.paths[.more] = [.files]
+    case "publications":
+      navigation.tab = .more
+      navigation.paths[.more] = [.publications]
+    case "more":
+      navigation.tab = .more
+      navigation.paths[.more] = []
+    default:
+      break
+    }
+  }
+
+  private func applyInitialScreenshotPageIfNeeded() {
+    guard let page = screenshotPage, !page.isEmpty else { return }
+    applyScreenshotPage(page)
   }
 
   public func close() async {

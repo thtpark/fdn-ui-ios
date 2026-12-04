@@ -7,9 +7,18 @@ struct FoundationApp: App {
 
   init() {
     MobileSession.registerBackgroundTasksIfNeeded()
+    let args = ProcessInfo.processInfo.arguments
+    let page: String? = {
+      guard let idx = args.firstIndex(of: "--screenshot-page"), idx + 1 < args.count else {
+        return nil
+      }
+      return args[idx + 1]
+    }()
     _session = State(
       initialValue: MobileSession(
-        preview: ProcessInfo.processInfo.arguments.contains("--preview")))
+        preview: args.contains("--preview"),
+        screenshots: args.contains("--screenshots"),
+        screenshotPage: page))
   }
 
   var body: some Scene {

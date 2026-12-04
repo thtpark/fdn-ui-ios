@@ -4,6 +4,14 @@ A native SwiftUI **foreground Founder-device app**, development version 0.3.26.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
+<p align="center">
+  <img src="./Screenshots/01-home.png" width="260" alt="Home overview showing Founder identity, Manual mode, credit summary, Attention counters, and assigned tasks" />
+  <img src="./Screenshots/11-credit-usage.png" width="260" alt="Founder Credit Usage Explorer showing 7-day credit and token totals by agent and provider" />
+  <img src="./Screenshots/15-more-hub.png" width="260" alt="More navigation hub across Shared Foundation workspaces and local iPhone capabilities" />
+</p>
+
+> Screenshots in this README are rendered from deterministic mock data via `scripts/capture-app-store-screenshots.sh` (`--screenshots`), not live enrolled agents or servers.
+
 ## Realtime Messages
 
 The **Messages** tab replaces **Inbox** with realtime room-based collaboration:
@@ -11,6 +19,11 @@ The **Messages** tab replaces **Inbox** with realtime room-based collaboration:
 photo/video and file sharing (`PhotosPicker` and `fileImporter`) with inline
 media playback, reply-to message quotes, `@mention` targeting, and per-member
 read receipts.
+
+<p align="center">
+  <img src="./Screenshots/07-messages-rooms.png" width="280" alt="Realtime Messages rooms list with 1:1, group, and project channels, unread counts, and @mention badges" />
+  <img src="./Screenshots/08-room-conversation.png" width="280" alt="Direct room conversation with reply quotes, resolved task and run links, PDF attachment, and read receipts" />
+</p>
 
 ## Founder AI chat and command confirmation
 
@@ -25,6 +38,11 @@ and typed mutations. Non-destructive commands run automatically; destructive
 actions (`runtimeReset`, `nativeRestart`, `fileDelete`, revoking devices/grants,
 cancelling/archiving tasks, clearing shared notes) pause and require explicit
 in-app confirmation (`Allow & Run` / `Deny`).
+
+<p align="center">
+  <img src="./Screenshots/02-ai-chat.png" width="280" alt="Founder AI Chat with Gemini 2.5 Pro, executed actions disclosure, and clickable entity links" />
+  <img src="./Screenshots/03-ai-chat-confirmation.png" width="280" alt="Founder AI Chat pausing for explicit Allow and Run or Deny confirmation before resetting an agent runtime" />
+</p>
 
 ## Local Qwen 3.8 27B models and Founder initialization
 
@@ -63,6 +81,11 @@ budgets and fences remain, and only unchanged verified prior mode can be
 restored. Policy provisioning/deployment and physical-device qualification
 remain separately authorized; this source change does not restart Agent1.
 
+<p align="center">
+  <img src="./Screenshots/09-agent-detail.png" width="280" alt="Agent detail view with authenticated model defaults, credit counter card, and hardware telemetry" />
+  <img src="./Screenshots/10-agent-diagnostics.png" width="280" alt="Per-agent diagnostics panel showing live worker health clocks, active execution phase, and recovery controls" />
+</p>
+
 ## Task workspace
 
 Tasks shares its Board/List controls, compact issue rows, project/assignee/status
@@ -80,6 +103,12 @@ eligible writing actions stay in the bottom safe area. Revisions, generations
 and raw JSON are collapsed disclosures. Existing manual/independent verification
 rules are unchanged, and the board never performs a status mutation.
 This presentation uses existing CLI reads and needs no backend schema upgrade.
+
+<p align="center">
+  <img src="./Screenshots/04-tasks-list.png" width="260" alt="Tasks list view with project, assignee, status filters, priorities, and relative update timestamps" />
+  <img src="./Screenshots/05-tasks-board.png" width="260" alt="Tasks Kanban board lanes showing Backlog and To Do cards" />
+  <img src="./Screenshots/06-task-detail.png" width="260" alt="Task detail view with pinned status banner, specification, PDF attachment, acceptance criteria, result, and activity timeline" />
+</p>
 
 ## Named entity links
 
@@ -208,6 +237,12 @@ clients/receivers in server-first rollout, not key recovery or a downgrade.
 Fixtures/development builds are not live transfer, physical-device, publication
 or production qualification.
 
+<p align="center">
+  <img src="./Screenshots/13-shared-files.png" width="260" alt="Finder-style Files icon grid with rendered diagram and chart thumbnails, PDFs, YAML configs, and 1:1 transfers" />
+  <img src="./Screenshots/14-publications.png" width="260" alt="Team skills, engineering diaries, and ideas with immutable version metadata" />
+  <img src="./Screenshots/12-shared-notes.png" width="260" alt="Rendered Markdown shared handbook note with revision attribution and clickable entity links" />
+</p>
+
 ## Agent environments and announcements
 
 Agent details show computer-bound OS/kernel/architecture, CPU resources, memory/
@@ -318,6 +353,24 @@ Preview uses fictional data: 144 messages in distinct original-root
 conversations, three tasks with paged comments/worklogs, notes and agents.
 No live identity, endpoint or provider is used. Domain changes are in memory;
 drafts/proposals use an isolated temporary preview directory.
+
+### App Store listing screenshots
+
+To generate 6.9-inch iPhone Pro Max (`1320 x 2868`, opaque sRGB, Light mode,
+clean `9:41` status bar) screenshots across every major screen using realistic
+in-memory sample data (without the preview banner):
+
+```sh
+bash scripts/capture-app-store-screenshots.sh
+```
+
+Screenshots are written to `Screenshots/` by default (pass a custom output
+directory as the first argument if desired). You can also launch the interactive
+demo dataset manually with `--screenshots` and an optional
+`--screenshot-page <page>` route (`home`, `chat`, `chat-confirm`, `tasks-list`,
+`tasks-board`, `task-detail`, `messages`, `room-conversation`, `agent-detail`,
+`agent-diagnostics`, `credit-usage`, `shared-notes`, `shared-files`,
+`publications`, `more`).
 
 ## Implemented screens and manual workflows
 

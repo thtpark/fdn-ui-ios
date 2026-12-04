@@ -310,6 +310,59 @@ struct AdaptiveMobileTests {
   }
 
   @Test
+  func appStoreScreenshotSessionLoadsValidatedDemoDataWithoutPreviewBanner() async throws {
+    let root = try fixtureDirectory()
+    let session = MobileSession(screenshots: true, screenshotPage: "chat", root: root)
+    await session.activate()
+    #expect(!session.preview)
+    #expect(session.screenshots)
+    #expect(session.model.connected)
+    #expect(session.model.actor?.name == "Elena Vance")
+    #expect(session.navigation.tab == .chat)
+    #expect(session.model.chats.count == 2)
+    #expect(session.model.chatProviders.contains { $0.id == "gemini" && $0.ready })
+
+    let queries: [ReadQuery] = [
+      ReadQuery(.tasks),
+      ReadQuery(.task, id: AppStoreDemoIDs.mtlsTask),
+      ReadQuery(.discussion, id: AppStoreDemoIDs.mtlsTask),
+      ReadQuery(.runs, id: AppStoreDemoIDs.mtlsTask),
+      ReadQuery(.rooms),
+      ReadQuery(.room, id: AppStoreDemoIDs.atlasRoom),
+      ReadQuery(.roomMessages, id: AppStoreDemoIDs.atlasRoom),
+      ReadQuery(.files),
+      ReadQuery(.publications),
+      ReadQuery(.note, scope: "company"),
+      ReadQuery(.diagnostics, id: AppStoreDemoIDs.atlas),
+      ReadQuery(.environment, id: AppStoreDemoIDs.atlas),
+      ReadQuery(.usage, id: AppStoreDemoIDs.atlas),
+      ReadQuery(.usageQuery, id: "", start: "0", end: "9999999999"),
+    ]
+    for q in queries {
+      await session.model.load(q)
+      #expect(session.model.resource(q).failure == nil, "Query failed: \(q)")
+    }
+
+    let firstFile = try #require(session.model.resource(ReadQuery(.files)).items.first)
+    let attachment = try FileAttachment(firstFile)
+    let cachedURL = try await session.model.previewAttachment(attachment)
+    #expect(FileManager.default.fileExists(atPath: cachedURL.path))
+
+    for page in [
+      "home", "tasks-list", "tasks-board", "task-detail", "messages", "room-conversation",
+      "agent-detail", "agent-diagnostics", "credit-usage", "shared-notes", "shared-files",
+      "publications", "more",
+    ] {
+      session.applyScreenshotPage(page)
+      await session.show(session.navigation.screen(model: session.model))
+      #expect(session.errorNotice == nil)
+    }
+
+    await session.close()
+    try FileManager.default.removeItem(at: root)
+  }
+
+  @Test
   func rapidReactivationWaitsForOwnedCleanupAndRetainsOpenContext() async throws {
     let root = try fixtureDirectory()
     let client = DelayedCloseCLI()
