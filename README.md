@@ -1,6 +1,6 @@
 # Foundation for iOS
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.26.
+A native SwiftUI **foreground Founder-device app**, development version 0.3.27.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
@@ -173,7 +173,7 @@ scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
 `scripts/build-runtime.sh` builds the source-bound Go XCFramework from the
-sibling `../fdn` checkout (`0.3.80`, API/schema 2, native protocol 2, server
+sibling `../fdn` checkout (`0.3.81`, API/schema 2, native protocol 2, server
 SQL15, local SQL1) and records the exact version, commit, dirty state and source
 digest in `Artifacts/FoundationRuntime.source.json`. Shared native downloads
 retain a verified/synced app-local copy before receipt; the embedded CLI

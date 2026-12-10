@@ -350,6 +350,12 @@
             Text("Unassigned").tag("")
             ForEach(model.agents, id: \.id) { Text($0["name"]?.string ?? "Agent").tag($0.id ?? "") }
           }
+          if let warning = model.assigneeAvailabilityWarning(for: draft.assignee) {
+            Label(warning, systemImage: "exclamationmark.triangle.fill")
+              .font(.footnote)
+              .foregroundStyle(.orange)
+              .accessibilityIdentifier("editor-assignee-warning")
+          }
           providerFields
         }
       case .taskProvider:
@@ -384,6 +390,14 @@
       case .taskApprove:
         Section("Specification") {
           LabeledContent("Generation", value: request.basis?["spec_generation"]?.display ?? "?")
+          if let warning = model.assigneeAvailabilityWarning(
+            for: request.basis?["assignee_id"]?.string)
+          {
+            Label(warning, systemImage: "exclamationmark.triangle.fill")
+              .font(.footnote)
+              .foregroundStyle(.orange)
+              .accessibilityIdentifier("editor-assignee-warning")
+          }
           Text("Approves only the reviewed specification; edits can invalidate approval.")
         }
       case .taskStop:
