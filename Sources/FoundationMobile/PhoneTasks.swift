@@ -140,7 +140,10 @@
           PhoneAccountToolbarButton(session: session)
         }
       }
-      .task(id: [resolvedMode.rawValue, navigation.taskFilters.project, navigation.taskFilters.assignee, navigation.taskFilters.status, String(navigation.taskFilters.archived)]) {
+      .task(id: [
+        resolvedMode.rawValue, navigation.taskFilters.project, navigation.taskFilters.assignee,
+        navigation.taskFilters.status, String(navigation.taskFilters.archived),
+      ]) {
         await refreshCurrentView()
       }
     }

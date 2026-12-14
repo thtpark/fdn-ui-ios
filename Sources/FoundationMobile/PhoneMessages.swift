@@ -140,13 +140,18 @@
         ToolbarItemGroup(placement: .primaryAction) {
           Menu {
             ForEach(
-              [("all", "All conversations"), ("direct", "Direct"), ("group", "Groups"), ("project", "Projects")],
+              [
+                ("all", "All conversations"), ("direct", "Direct"), ("group", "Groups"),
+                ("project", "Projects"),
+              ],
               id: \.0
             ) { tag, title in
               Button {
                 model.roomFilter = tag
               } label: {
-                Label(title, systemImage: model.roomFilter == tag ? "checkmark" : "line.3.horizontal.decrease")
+                Label(
+                  title,
+                  systemImage: model.roomFilter == tag ? "checkmark" : "line.3.horizontal.decrease")
               }
             }
           } label: {

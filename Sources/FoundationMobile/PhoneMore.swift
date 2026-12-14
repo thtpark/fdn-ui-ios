@@ -171,7 +171,9 @@
               Button {
                 sharing = true
               } label: {
-                Label("Live terminal & screen sharing", systemImage: "rectangle.connected.to.line.below")
+                Label(
+                  "Live terminal & screen sharing", systemImage: "rectangle.connected.to.line.below"
+                )
               }
               .disabled(!model.connected)
               Button {

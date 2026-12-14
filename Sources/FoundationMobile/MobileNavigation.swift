@@ -279,7 +279,8 @@ final class MobileNavigation {
     case .tasks:
       var queries: [ReadQuery] = [
         taskFilters.summaryQuery(actorID: model.actor?.id, includeAssignee: false),
-        ReadQuery(.tasks, project: taskFilters.project, status: "completed", archived: taskFilters.archived),
+        ReadQuery(
+          .tasks, project: taskFilters.project, status: "completed", archived: taskFilters.archived),
         taskQuery(actorID: model.actor?.id),
         ReadQuery(.mentions),
         ReadQuery(.rooms),
