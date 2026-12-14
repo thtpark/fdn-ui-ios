@@ -54,6 +54,13 @@
         PhoneSharingViewer(session: session, target: request.target, mode: request.mode)
       }
       .sheet(item: $model.announcement) { PhoneAnnouncement(session: session, request: $0) }
+      .sheet(
+        isPresented: Binding(
+          get: { session.navigation.showingAccount },
+          set: { session.navigation.showingAccount = $0 })
+      ) {
+        PhoneAccountSheet(session: session)
+      }
       .modifier(PhoneNotice(notice: $session.errorNotice))
       .task(
         id: ScreenActivity(
@@ -86,10 +93,14 @@
 
     @ViewBuilder private var tabs: some View {
       @Bindable var navigation = session.navigation
+      let unread = session.model.connected ? session.model.totalUnreadRoomMessages() : 0
       if #available(iOS 18, *) {
         TabView(selection: $navigation.tab) {
           ForEach(MobileTab.allCases) { tab in
-            Tab(tab.rawValue, systemImage: tab.symbol, value: tab) { stack(tab) }
+            Tab(tab.rawValue, systemImage: tab.symbol, value: tab) {
+              stack(tab)
+            }
+            .badge(tab == .messages ? unread : 0)
           }
         }.tabViewStyle(.sidebarAdaptable)
       } else {
@@ -99,7 +110,17 @@
               Button {
                 navigation.tab = tab
               } label: {
-                Label(tab.rawValue, systemImage: tab.symbol)
+                HStack {
+                  Label(tab.rawValue, systemImage: tab.symbol)
+                  if tab == .messages && unread > 0 {
+                    Spacer()
+                    Text("\(unread)")
+                      .font(.caption2.weight(.semibold))
+                      .padding(.horizontal, 6).padding(.vertical, 2)
+                      .foregroundStyle(.white)
+                      .background(Color.accentColor, in: Capsule())
+                  }
+                }
               }
             }.navigationTitle("Foundation")
           } detail: {
@@ -108,7 +129,10 @@
         } else {
           TabView(selection: $navigation.tab) {
             ForEach(MobileTab.allCases) { tab in
-              stack(tab).tabItem { Label(tab.rawValue, systemImage: tab.symbol) }.tag(tab)
+              stack(tab)
+                .tabItem { Label(tab.rawValue, systemImage: tab.symbol) }
+                .badge(tab == .messages ? unread : 0)
+                .tag(tab)
             }
           }
         }
@@ -124,6 +148,8 @@
             case .task(let id, let list): PhoneTaskDetail(session: session, id: id, listQuery: list)
             case .room(let id):
               PhoneRoomView(session: session, roomID: id)
+            case .aiAssistant:
+              PhoneChat(session: session)
             case .records(let query, let title):
               PhoneRecords(session: session, query: query, title: title)
             case .agent(let id): PhoneAgent(session: session, id: id)
@@ -159,11 +185,10 @@
 
     @ViewBuilder private func destination(_ tab: MobileTab) -> some View {
       switch tab {
-      case .home: PhoneHome(session: session)
-      case .chat: PhoneChat(session: session)
       case .tasks: PhoneTasks(session: session)
       case .messages: PhoneMessages(session: session)
-      case .more: PhoneMore(session: session)
+      case .agents: PhoneAgents(session: session)
+      case .library: PhoneLibrary(session: session)
       }
     }
   }
@@ -197,135 +222,80 @@
     }
   }
 
-  private struct PhoneHome: View {
+  struct PhoneAccountToolbarButton: View {
     let session: MobileSession
-    private var model: AppModel { session.model }
-    var body: some View {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          PhoneCard {
-            if let actor = model.actor {
-              HStack {
-                Text(actor.name).font(.title2.bold())
-                Spacer()
-                Text(actor.founder ? "Founder" : "Agent").foregroundStyle(.secondary)
-              }
-              LabeledContent("Mode", value: actor.mode == "ai" ? "AI" : "Manual")
-              LabeledContent(
-                "Credit usage",
-                value: CreditUsageFormatting.compactSummary(from: actor.raw) ?? "0 credits")
-              if actor.founder {
-                NavigationLink("Credit usage & resets", value: MobileDestination.usage)
-                  .accessibilityIdentifier("home-open-usage")
-              }
-            }
-            LabeledContent(
-              "Foreground connection", value: model.connected ? "Connected" : "Not connected")
-            NavigationLink("Connection and identity", value: MobileDestination.connection)
-            if !model.connected {
-              Button(session.busy ? "Connecting..." : "Connect") {
-                Task { await session.connect() }
-              }
-              .buttonStyle(.borderedProminent).disabled(session.busy)
-            }
-          }
-          if let error = model.connectionError { PhoneError(text: error) }
-          if let error = session.setupError { PhoneError(text: error) }
-          if let error = model.watchError { PhoneError(text: error) }
-          if model.connected {
-            PhoneActionRow {
-              if model.actor?.founder == true {
-                Button {
-                  session.navigation.tab = .chat
-                } label: {
-                  Label("AI Chat", systemImage: "sparkles").frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("home-open-chat")
-              }
-              Button {
-                session.navigation.tab = .messages
-              } label: {
-                Label("Messages", systemImage: "bubble.left.and.bubble.right")
-                  .frame(minWidth: 44, minHeight: 44)
-              }
-              .buttonStyle(.borderedProminent)
-              PhoneAction(
-                title: "Create task", symbol: "plus", session: session, request: .init(.taskCreate))
-            }
-            PhoneCard {
-              Text("Attention").font(.title2.bold())
-              summary("Unread messages", query: ReadQuery(.rooms), tab: .messages)
-              summary(
-                "Assigned tasks",
-                query: ReadQuery(.tasks, assignee: model.actor?.id ?? ""), tab: .tasks)
-              summary("Pending mentions", query: ReadQuery(.mentions), tab: .more)
-            }
-            PhoneCard {
-              Text("Assigned tasks").font(.title2.bold())
-              let query = ReadQuery(.tasks, assignee: model.actor?.id ?? "")
-              PhoneResource(state: model.resource(query)) { _ in
-                if model.resource(query).items.isEmpty {
-                  Text("No assigned tasks loaded.").foregroundStyle(.secondary)
-                }
-                ForEach(model.resource(query).items.prefix(3), id: \.id) { task in
-                  if let id = task.id {
-                    NavigationLink(value: MobileDestination.task(id, list: query)) {
-                      VStack(alignment: .leading, spacing: 6) {
-                        EntityText(task["title"]?.string ?? id).font(.headline)
-                        Text(model.name(for: task["project_id"]?.string)).font(.subheadline)
-                        Text(task["status"]?.string ?? "Unknown state").font(.caption)
-                          .foregroundStyle(.secondary)
-                      }.frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                  }
-                }
-              }
-            }
-            if !model.unresolved.isEmpty {
-              PhoneCard {
-                Text("\(model.unresolved.count) unresolved actions").font(.headline)
-                Text("Reconcile the original actions. Do not send replacements.")
-                NavigationLink("Review original actions", value: MobileDestination.proposals)
-              }
-            }
-          }
-        }.padding(20).frame(maxWidth: 850).frame(maxWidth: .infinity)
-      }.background(Color(.systemGroupedBackground)).navigationTitle("Home")
-        .navigationBarTitleDisplayMode(.inline)
+
+    private var initials: String {
+      let name = session.model.actor?.name ?? "F"
+      let parts = name.split(separator: " ")
+      if parts.count >= 2, let first = parts.first?.first, let last = parts.last?.first {
+        return "\(first)\(last)".uppercased()
+      }
+      return String(name.prefix(2)).uppercased()
     }
 
-    private func summary(_ title: String, query: ReadQuery, tab: MobileTab) -> some View {
+    var body: some View {
       Button {
-        session.navigation.paths[tab] = []
-        if query.kind == .tasks {
-          session.navigation.taskMine = true
-          session.navigation.taskSearch = ""
-          session.navigation.taskStatus = ""
-        } else if query.kind == .rooms {
-          model.roomFilter = "all"
-        }
-        session.navigation.tab = tab
-        if query.kind == .mentions {
-          session.navigation.paths[tab, default: []].append(
-            .records(query, title: "Your mentions"))
-        }
+        session.navigation.showingAccount = true
       } label: {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(title)
-          Spacer()
-          VStack(alignment: .trailing, spacing: 4) {
-            PhoneResource(state: model.resource(query)) { _ in
-              if query.kind == .rooms {
-                Text("\(model.totalUnreadRoomMessages()) unread").foregroundStyle(.secondary)
-              } else {
-                Text("\(model.resource(query).items.count) loaded").foregroundStyle(.secondary)
-              }
+        ZStack(alignment: .topTrailing) {
+          Circle()
+            .fill(Color.accentColor.opacity(0.16))
+            .frame(width: 30, height: 30)
+            .overlay {
+              Text(initials)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
             }
+          if !session.model.unresolved.isEmpty || !session.model.connected {
+            Circle()
+              .fill(Color.orange)
+              .frame(width: 8, height: 8)
           }
-          Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-        }.frame(minHeight: 44).contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityIdentifier("summary-\(query.kind.rawValue)")
+        }
+      }
+      .accessibilityLabel("Account and settings")
+      .accessibilityIdentifier("phone-account-button")
+    }
+  }
+
+  struct PhoneStatusCallout: View {
+    let session: MobileSession
+
+    var body: some View {
+      let model = session.model
+      if !model.unresolved.isEmpty {
+        Button {
+          session.navigation.showingAccount = true
+        } label: {
+          HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            Text("\(model.unresolved.count) unconfirmed action(s). Review original submission.")
+              .font(.footnote).foregroundStyle(.primary)
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+          }
+          .padding(.horizontal, 16).padding(.vertical, 10)
+          .background(.orange.opacity(0.12))
+        }
+        .buttonStyle(.plain)
+      } else if !model.connected {
+        Button {
+          session.navigation.showingAccount = true
+        } label: {
+          HStack(spacing: 8) {
+            Image(systemName: "wifi.slash").foregroundStyle(.orange)
+            Text("Offline · Saved reports only")
+              .font(.footnote).foregroundStyle(.primary)
+            Spacer()
+            Text(session.busy ? "Connecting…" : "Connect")
+              .font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
+          }
+          .padding(.horizontal, 16).padding(.vertical, 10)
+          .background(.orange.opacity(0.12))
+        }
+        .buttonStyle(.plain)
+      }
     }
   }
 #endif

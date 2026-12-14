@@ -2,19 +2,17 @@ import FoundationCore
 import Observation
 
 enum MobileTab: String, CaseIterable, Identifiable {
-  case home = "Home"
-  case chat = "Chat"
   case tasks = "Tasks"
   case messages = "Messages"
-  case more = "More"
+  case agents = "Agents"
+  case library = "Library"
   var id: String { rawValue }
   var symbol: String {
     switch self {
-    case .home: "square.grid.2x2"
-    case .chat: "sparkles"
     case .tasks: "checklist"
     case .messages: "bubble.left.and.bubble.right"
-    case .more: "ellipsis.circle"
+    case .agents: "person.2"
+    case .library: "books.vertical"
     }
   }
 }
@@ -22,6 +20,7 @@ enum MobileTab: String, CaseIterable, Identifiable {
 enum MobileDestination: Hashable {
   case task(String, list: ReadQuery)
   case room(String)
+  case aiAssistant
   case records(ReadQuery, title: String)
   case agent(String)
   case usage
@@ -76,8 +75,9 @@ struct MobileScreen: Equatable {
 
 @MainActor @Observable
 final class MobileNavigation {
-  var tab = MobileTab.home
+  var tab = MobileTab.tasks
   var paths: [MobileTab: [MobileDestination]] = [:]
+  var showingAccount = false
   var taskFilters = TaskFilters()
   var taskMine: Bool {
     get { taskFilters.mine }
@@ -123,19 +123,16 @@ final class MobileNavigation {
 
   func navigateFromChat(section: WorkspaceSection, model: AppModel) {
     switch section {
-    case .overview:
-      tab = .home
-      paths[.home] = []
-    case .chat:
-      tab = .chat
-      paths[.chat] = []
-    case .tasks:
+    case .overview, .tasks:
       tab = .tasks
       if let id = model.selectedTaskID, !id.isEmpty {
         paths[.tasks] = [.task(id, list: taskQuery(actorID: model.actor?.id))]
       } else {
         paths[.tasks] = []
       }
+    case .chat:
+      tab = .messages
+      paths[.messages] = [.aiAssistant]
     case .messages:
       tab = .messages
       if let id = model.selectedRoomID, !id.isEmpty {
@@ -148,63 +145,63 @@ final class MobileNavigation {
       if model.noteScope != "company" {
         noteTargets[model.noteScope] = model.noteTarget
       }
-      tab = .more
-      paths[.more] = [.notes]
+      tab = .library
+      paths[.library] = [.notes]
     case .agents:
-      tab = .more
+      tab = .agents
       if let id = model.selectedAgentID, !id.isEmpty {
-        paths[.more] = [.records(ReadQuery(.agents), title: "Agents"), .agent(id)]
+        paths[.agents] = [.agent(id)]
       } else {
-        paths[.more] = [.records(ReadQuery(.agents), title: "Agents")]
+        paths[.agents] = []
       }
     case .usage:
-      tab = .more
-      paths[.more] = [.usage]
+      tab = .library
+      paths[.library] = [.usage]
     case .projects:
-      tab = .more
+      tab = .tasks
       if let id = model.selectedProjectID, !id.isEmpty {
-        paths[.more] = [.records(ReadQuery(.projects), title: "Projects"), .project(id)]
+        paths[.tasks] = [.records(ReadQuery(.projects), title: "Projects"), .project(id)]
       } else {
-        paths[.more] = [.records(ReadQuery(.projects), title: "Projects")]
+        paths[.tasks] = [.records(ReadQuery(.projects), title: "Projects")]
       }
     case .diagnostics:
-      tab = .more
+      tab = .agents
       if let id = model.selectedDiagnosticsAgentID, !id.isEmpty {
-        paths[.more] = [.agentDiagnostics(id)]
+        paths[.agents] = [.agentDiagnostics(id)]
       } else {
-        paths[.more] = [.diagnostics]
+        paths[.agents] = [.diagnostics]
       }
     case .files:
-      tab = .more
-      paths[.more] = [.files]
+      tab = .library
+      paths[.library] = [.files]
     case .publications:
-      tab = .more
-      paths[.more] = [.publications]
+      tab = .library
+      paths[.library] = [.publications]
     case .activity:
-      tab = .more
-      paths[.more] = [.records(ReadQuery(.events), title: "Shared activity")]
+      tab = .library
+      paths[.library] = [.records(ReadQuery(.events), title: "Shared activity")]
     case .knowledge:
-      tab = .more
-      paths[.more] = [.records(ReadQuery(.knowledge), title: "Private to this iPhone")]
+      tab = .library
+      paths[.library] = [.records(ReadQuery(.knowledge), title: "Private to this iPhone")]
     case .devices:
-      tab = .more
-      paths[.more] = [.records(ReadQuery(.devices), title: "Founder devices")]
+      tab = .library
+      paths[.library] = [.records(ReadQuery(.devices), title: "Founder devices")]
     case .sessions:
-      tab = .more
-      paths[.more] = [.records(ReadQuery(.sessions), title: "Session metadata")]
+      tab = .library
+      paths[.library] = [.records(ReadQuery(.sessions), title: "Session metadata")]
     case .help:
-      tab = .more
-      paths[.more] = [.help]
+      tab = .library
+      paths[.library] = [.help]
     case .connection:
-      tab = .more
-      paths[.more] = [.connection]
+      tab = .library
+      paths[.library] = [.connection]
     case .reference:
       if let reference = model.selectedReference {
         openReference(reference)
       }
     case .workspaces, .providers:
-      tab = .more
-      paths[.more] = [.capabilities]
+      tab = .library
+      paths[.library] = [.capabilities]
     }
   }
 
@@ -253,6 +250,8 @@ final class MobileNavigation {
         var seen = Set<ReadQuery>()
         return MobileScreen(
           section: .messages, queries: queries.filter { seen.insert($0).inserted })
+      case .aiAssistant:
+        return MobileScreen(section: .chat, queries: [])
       case .records(let query, _): return MobileScreen(section: .diagnostics, queries: [query])
       case .agent(let id):
         return MobileScreen(
@@ -277,14 +276,25 @@ final class MobileNavigation {
       }
     }
     switch tab {
-    case .home: return MobileScreen(section: .overview, queries: [])
-    case .chat: return MobileScreen(section: .chat, queries: [])
     case .tasks:
-      return MobileScreen(section: .tasks, queries: [taskQuery(actorID: model.actor?.id)])
+      var queries: [ReadQuery] = [
+        taskFilters.summaryQuery(actorID: model.actor?.id, includeAssignee: false),
+        ReadQuery(
+          .tasks, project: taskFilters.project, status: "completed", archived: taskFilters.archived),
+        taskQuery(actorID: model.actor?.id),
+        ReadQuery(.mentions),
+        ReadQuery(.rooms),
+      ]
+      var seen = Set<ReadQuery>()
+      queries = queries.filter { seen.insert($0).inserted }
+      return MobileScreen(section: .tasks, queries: queries)
     case .messages:
       return MobileScreen(
         section: .messages, queries: [roomsQuery(model: model), ReadQuery(.inbox)])
-    case .more: return MobileScreen(section: .diagnostics, queries: [])
+    case .agents:
+      return MobileScreen(section: .agents, queries: [ReadQuery(.agents)])
+    case .library:
+      return MobileScreen(section: .files, queries: [])
     }
   }
 }

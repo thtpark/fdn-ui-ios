@@ -169,7 +169,8 @@
           onChatReference: {
             inspectedItem = nil
             model.referenceFileInChat(item)
-            session.navigation.tab = .chat
+            session.navigation.tab = .messages
+            session.navigation.paths[.messages] = [.aiAssistant]
           }
         )
       }
@@ -399,9 +400,10 @@
       if model.actor?.founder == true {
         Button {
           model.referenceFileInChat(item)
-          session.navigation.tab = .chat
+          session.navigation.tab = .messages
+          session.navigation.paths[.messages] = [.aiAssistant]
         } label: {
-          Label("Reference in AI Chat", systemImage: "sparkles")
+          Label("Reference in AI assistant", systemImage: "sparkles")
         }
       }
       if item.ownerID == model.actor?.id && !item.isDeleted {
