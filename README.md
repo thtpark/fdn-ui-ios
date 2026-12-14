@@ -5,9 +5,9 @@ The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
 <p align="center">
-  <img src="./Screenshots/01-home.png" width="260" alt="Home overview showing Founder identity, Manual mode, credit summary, Attention counters, and assigned tasks" />
-  <img src="./Screenshots/11-credit-usage.png" width="260" alt="Founder Credit Usage Explorer showing 7-day credit and token totals by agent and provider" />
-  <img src="./Screenshots/15-more-hub.png" width="260" alt="More navigation hub across Shared Foundation workspaces and local iPhone capabilities" />
+  <img src="./Screenshots/01-tasks-focus.png" width="260" alt="Tasks Focus view showing awaiting verification results, pending mentions, and 4-tab navigation with unread Messages badge" />
+  <img src="./Screenshots/16-account.png" width="260" alt="Account sheet showing Founder identity, connection status, credit summary, devices, diagnostics, and local settings" />
+  <img src="./Screenshots/17-credit-usage.png" width="260" alt="Founder Credit Usage Explorer showing 7-day credit and token totals by agent and provider" />
 </p>
 
 > Screenshots in this README are rendered from deterministic mock data via `scripts/capture-app-store-screenshots.sh` (`--screenshots`), not live enrolled agents or servers.
@@ -21,13 +21,13 @@ media playback, reply-to message quotes, `@mention` targeting, and per-member
 read receipts.
 
 <p align="center">
-  <img src="./Screenshots/07-messages-rooms.png" width="280" alt="Realtime Messages rooms list with 1:1, group, and project channels, unread counts, and @mention badges" />
-  <img src="./Screenshots/08-room-conversation.png" width="280" alt="Direct room conversation with reply quotes, resolved task and run links, PDF attachment, and read receipts" />
+  <img src="./Screenshots/05-messages-rooms.png" width="280" alt="Realtime Messages rooms list with pinned AI assistant, 1:1, group, and project channels, unread counts, and @mention badges" />
+  <img src="./Screenshots/06-room-conversation.png" width="280" alt="Direct room conversation with reply quotes, resolved task and run links, PDF attachment, and read receipts" />
 </p>
 
 ## Founder AI chat and command confirmation
 
-The primary **Chat** tab (and **More -> AI Chat**) adds direct Founder AI chat on
+The pinned **AI assistant** inside **Messages** adds direct Founder AI chat on
 iPhone and iPad, consistent with macOS. Founder can configure a Google Gemini
 (`GEMINI_API_KEY`, matching Antigravity CLI), OpenAI, Anthropic, or
 HTTPS-compatible API key stored exclusively in the device's Keychain
@@ -40,8 +40,8 @@ cancelling/archiving tasks, clearing shared notes) pause and require explicit
 in-app confirmation (`Allow & Run` / `Deny`).
 
 <p align="center">
-  <img src="./Screenshots/02-ai-chat.png" width="280" alt="Founder AI Chat with Gemini 2.5 Pro, executed actions disclosure, and clickable entity links" />
-  <img src="./Screenshots/03-ai-chat-confirmation.png" width="280" alt="Founder AI Chat pausing for explicit Allow and Run or Deny confirmation before resetting an agent runtime" />
+  <img src="./Screenshots/07-ai-chat.png" width="280" alt="Founder AI Chat with Gemini 2.5 Pro, executed actions disclosure, and clickable entity links" />
+  <img src="./Screenshots/08-ai-chat-confirmation.png" width="280" alt="Founder AI Chat pausing for explicit Allow and Run or Deny confirmation before resetting an agent runtime" />
 </p>
 
 ## Local Qwen 3.8 27B models and Founder initialization
@@ -82,32 +82,35 @@ restored. Policy provisioning/deployment and physical-device qualification
 remain separately authorized; this source change does not restart Agent1.
 
 <p align="center">
-  <img src="./Screenshots/09-agent-detail.png" width="280" alt="Agent detail view with authenticated model defaults, credit counter card, and hardware telemetry" />
-  <img src="./Screenshots/10-agent-diagnostics.png" width="280" alt="Per-agent diagnostics panel showing live worker health clocks, active execution phase, and recovery controls" />
+  <img src="./Screenshots/09-agents-list.png" width="260" alt="Agents tab listing enrolled workers, mode badges, and live activity status" />
+  <img src="./Screenshots/10-agent-detail.png" width="260" alt="Agent detail view with quick Message CTA, authenticated model defaults, credit counter card, and hardware telemetry" />
+  <img src="./Screenshots/11-agent-diagnostics.png" width="260" alt="Per-agent diagnostics panel showing live worker health clocks, active execution phase, and recovery controls" />
 </p>
 
 ## Task workspace
 
-Tasks shares its Board/List controls, compact issue rows, project/assignee/status
-toolbar and locally saved named filters with macOS. Backlog, Awaiting Verification
-and Done are distinct lanes; cancelled/won't-do outcomes are separate. Task titles
-identify issues; raw IDs stay in technical details. Updated times are shown when
-supplied, never invented.
+Tasks shares its Focus/Board/List controls, compact status summary grid, compact
+issue rows, project/assignee/status toolbar and locally saved named filters with
+macOS. Backlog, Awaiting Verification and Done are distinct lanes;
+cancelled/won't-do outcomes are separate. Task titles identify issues; raw IDs
+stay in technical details. Updated times are shown when supplied, never
+invented.
 Search, ordering and counts describe loaded records; cursor paging is retained.
 
 Full descriptions and acceptance criteria sit beside a metadata/action inspector
 when space permits. Phones and accessibility layouts use a collapsible inspector.
 Activity merges dated comments, worklogs and runs with source filters, attachments
 and reply context. A compact toolbar menu reaches activity above long content;
-eligible writing actions stay in the bottom safe area. Revisions, generations
+eligible writing actions stay in the bottom safe area, with a primary **Review
+result** CTA on tasks awaiting verification. Revisions, generations
 and raw JSON are collapsed disclosures. Existing manual/independent verification
 rules are unchanged, and the board never performs a status mutation.
 This presentation uses existing CLI reads and needs no backend schema upgrade.
 
 <p align="center">
-  <img src="./Screenshots/04-tasks-list.png" width="260" alt="Tasks list view with project, assignee, status filters, priorities, and relative update timestamps" />
-  <img src="./Screenshots/05-tasks-board.png" width="260" alt="Tasks Kanban board lanes showing Backlog and To Do cards" />
-  <img src="./Screenshots/06-task-detail.png" width="260" alt="Task detail view with pinned status banner, specification, PDF attachment, acceptance criteria, result, and activity timeline" />
+  <img src="./Screenshots/02-tasks-board.png" width="260" alt="Tasks Board view with compact status summary grid and Awaiting Verification lane cards" />
+  <img src="./Screenshots/03-tasks-list.png" width="260" alt="Tasks List view with search, project, assignee, status filters, priorities, and relative update timestamps" />
+  <img src="./Screenshots/04-task-detail.png" width="260" alt="Task detail view with pinned status banner, specification, PDF attachment, acceptance criteria, result, and Review result CTA" />
 </p>
 
 ## Named entity links
@@ -238,9 +241,10 @@ Fixtures/development builds are not live transfer, physical-device, publication
 or production qualification.
 
 <p align="center">
-  <img src="./Screenshots/13-shared-files.png" width="260" alt="Finder-style Files icon grid with rendered diagram and chart thumbnails, PDFs, YAML configs, and 1:1 transfers" />
-  <img src="./Screenshots/14-publications.png" width="260" alt="Team skills, engineering diaries, and ideas with immutable version metadata" />
-  <img src="./Screenshots/12-shared-notes.png" width="260" alt="Rendered Markdown shared handbook note with revision attribution and clickable entity links" />
+  <img src="./Screenshots/12-library.png" width="200" alt="Library tab organizing Files, Shared notes, Publications, Activity, and Private knowledge" />
+  <img src="./Screenshots/13-shared-files.png" width="200" alt="Finder-style Files icon grid with rendered diagram and chart thumbnails, PDFs, YAML configs, and 1:1 transfers" />
+  <img src="./Screenshots/14-shared-notes.png" width="200" alt="Rendered Markdown shared handbook note with revision attribution and clickable entity links" />
+  <img src="./Screenshots/15-publications.png" width="200" alt="Team skills, engineering diaries, and ideas with immutable version metadata" />
 </p>
 
 ## Agent environments and announcements
@@ -367,10 +371,10 @@ bash scripts/capture-app-store-screenshots.sh
 Screenshots are written to `Screenshots/` by default (pass a custom output
 directory as the first argument if desired). You can also launch the interactive
 demo dataset manually with `--screenshots` and an optional
-`--screenshot-page <page>` route (`home`, `chat`, `chat-confirm`, `tasks-list`,
-`tasks-board`, `task-detail`, `messages`, `room-conversation`, `agent-detail`,
-`agent-diagnostics`, `credit-usage`, `shared-notes`, `shared-files`,
-`publications`, `more`).
+`--screenshot-page <page>` route (`tasks-focus`, `tasks-board`, `tasks-list`,
+`task-detail`, `messages`, `room-conversation`, `chat`, `chat-confirm`,
+`agents`, `agent-detail`, `agent-diagnostics`, `library`, `shared-files`,
+`shared-notes`, `publications`, `account`, `credit-usage`).
 
 ## Implemented screens and manual workflows
 

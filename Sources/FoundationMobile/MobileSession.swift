@@ -56,7 +56,9 @@ public final class MobileSession {
     self.screenshots = screenshots
     self.screenshotPage = screenshotPage
     if screenshots {
-      if screenshotPage == "tasks-board" {
+      if screenshotPage == "home" || screenshotPage == "tasks-focus" {
+        UserDefaults.standard.set(TaskViewMode.focus.rawValue, forKey: "foundation.tasks.viewMode")
+      } else if screenshotPage == "tasks-board" {
         UserDefaults.standard.set(TaskViewMode.board.rawValue, forKey: "foundation.tasks.viewMode")
       } else if screenshotPage == "tasks-list" {
         UserDefaults.standard.set(TaskViewMode.list.rawValue, forKey: "foundation.tasks.viewMode")
@@ -296,6 +298,8 @@ public final class MobileSession {
         if screenshots && !appliedScreenshotPage {
           appliedScreenshotPage = true
           await model.load(ReadQuery(.tasks))
+          await model.load(ReadQuery(.rooms))
+          await model.load(ReadQuery(.discussion, id: AppStoreDemoIDs.mtlsTask))
           await model.load(ReadQuery(.run, id: AppStoreDemoIDs.mtlsRun))
           await model.refreshChatProviders()
           applyInitialScreenshotPageIfNeeded()
@@ -418,8 +422,9 @@ public final class MobileSession {
   }
 
   public func applyScreenshotPage(_ page: String) {
+    navigation.showingAccount = false
     switch page {
-    case "home":
+    case "home", "tasks-focus":
       UserDefaults.standard.set(TaskViewMode.focus.rawValue, forKey: "foundation.tasks.viewMode")
       navigation.tab = .tasks
       navigation.paths[.tasks] = []
@@ -461,6 +466,9 @@ public final class MobileSession {
     case "room-conversation":
       navigation.tab = .messages
       navigation.paths[.messages] = [.room(AppStoreDemoIDs.atlasRoom)]
+    case "agents":
+      navigation.tab = .agents
+      navigation.paths[.agents] = []
     case "agent-detail":
       navigation.tab = .agents
       navigation.paths[.agents] = [.agent(AppStoreDemoIDs.atlas)]
@@ -486,9 +494,14 @@ public final class MobileSession {
     case "publications":
       navigation.tab = .library
       navigation.paths[.library] = [.publications]
-    case "more":
+    case "more", "library":
       navigation.tab = .library
       navigation.paths[.library] = []
+    case "account":
+      UserDefaults.standard.set(TaskViewMode.focus.rawValue, forKey: "foundation.tasks.viewMode")
+      navigation.tab = .tasks
+      navigation.paths[.tasks] = []
+      navigation.showingAccount = true
     default:
       break
     }

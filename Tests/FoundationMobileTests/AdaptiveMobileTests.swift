@@ -351,9 +351,9 @@ struct AdaptiveMobileTests {
     #expect(FileManager.default.fileExists(atPath: cachedURL.path))
 
     for page in [
-      "home", "tasks-list", "tasks-board", "task-detail", "messages", "room-conversation",
-      "agent-detail", "agent-diagnostics", "credit-usage", "shared-notes", "shared-files",
-      "publications", "more",
+      "home", "tasks-focus", "tasks-list", "tasks-board", "task-detail", "messages",
+      "room-conversation", "agents", "agent-detail", "agent-diagnostics", "credit-usage",
+      "shared-notes", "shared-files", "publications", "more", "library", "account",
     ] {
       session.applyScreenshotPage(page)
       await session.show(session.navigation.screen(model: session.model))

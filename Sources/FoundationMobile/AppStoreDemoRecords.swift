@@ -148,7 +148,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.mtlsTask, project: AppStoreDemoIDs.coreInfra,
         title: "Verify mTLS host-certificate pin rotation across edge proxies",
-        status: "completed", assignee: AppStoreDemoIDs.elena, priority: 1,
+        status: "completed", assignee: AppStoreDemoIDs.atlas, priority: 1,
         provider: "copilot", model: "claude-sonnet-4.5", updatedOffset: 420,
         description: """
           Validate dual-pin Ed25519 + RSA-SHA2 host key and inner mTLS leaf rotation across `us-west-2` and `eu-central-1` relays without dropping active observer streams or queued proposals.
