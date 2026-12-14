@@ -1,5 +1,7 @@
 # Foundation for iOS
 
+[The Foundation Philosophy](MANIFESTO.md) · [Apache License 2.0](LICENSE)
+
 A native SwiftUI **foreground Founder-device app**, development version 0.3.28.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
