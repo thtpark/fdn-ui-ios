@@ -3,72 +3,242 @@
   import FoundationMedia
   import SwiftUI
 
-  struct PhoneMore: View {
+  struct PhoneAgents: View {
     let session: MobileSession
-    @State private var sharing = false
+    @State private var search = ""
+    private var model: AppModel { session.model }
+    private var query: ReadQuery { ReadQuery(.agents) }
+
+    private var filteredAgents: [JSONValue] {
+      let items = model.resource(query).items
+      let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { return items }
+      return items.filter { agent in
+        (agent["name"]?.string ?? "").localizedCaseInsensitiveContains(trimmed)
+          || (agent["status"]?["text"]?.string ?? "").localizedCaseInsensitiveContains(trimmed)
+      }
+    }
+
     var body: some View {
-      List {
-        if session.model.actor?.founder == true {
-          Button {
-            session.navigation.tab = .chat
-          } label: {
-            Label("AI Chat", systemImage: "sparkles")
+      VStack(spacing: 0) {
+        PhoneStatusCallout(session: session)
+        List {
+          PhoneResource(state: model.resource(query)) { _ in
+            if filteredAgents.isEmpty {
+              Text("No matching agents.").foregroundStyle(.secondary)
+            }
+            ForEach(filteredAgents, id: \.id) { item in
+              if let id = item.id {
+                NavigationLink(value: MobileDestination.agent(id)) {
+                  VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                      Text(item["name"]?.string ?? id).font(.headline)
+                      if id == model.actor?.id {
+                        Text("You").font(.caption).foregroundStyle(.secondary)
+                      }
+                      Spacer()
+                      Text((item["mode"]?.string ?? "unknown").capitalized)
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let status = item["status"]?["text"]?.string, !status.isEmpty {
+                      Text(status).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                  }.padding(.vertical, 2)
+                }
+              }
+            }
           }
-          .accessibilityIdentifier("more-open-chat")
-          NavigationLink("Credit usage", value: MobileDestination.usage)
-            .accessibilityIdentifier("more-open-usage")
         }
-        NavigationLink("Agent diagnostics", value: MobileDestination.diagnostics)
-        Section("Shared Foundation") {
-          NavigationLink("Shared notes", value: MobileDestination.notes)
+        .refreshable { await model.load(query) }
+      }
+      .searchable(text: $search, prompt: "Find an agent")
+      .navigationTitle("Agents")
+      .toolbar {
+        ToolbarItem(placement: .primaryAction) {
+          PhoneAccountToolbarButton(session: session)
+        }
+      }
+    }
+  }
+
+  struct PhoneLibrary: View {
+    let session: MobileSession
+    var body: some View {
+      VStack(spacing: 0) {
+        PhoneStatusCallout(session: session)
+        List {
+          Section("Workspace") {
+            NavigationLink(value: MobileDestination.files) {
+              Label("Files", systemImage: "folder")
+            }
+            NavigationLink(value: MobileDestination.notes) {
+              Label("Shared notes", systemImage: "note.text")
+            }
             .accessibilityIdentifier("more-open-notes")
-          if session.model.actor?.founder == true {
-            Button("Live terminal & screen sharing") { sharing = true }
-              .disabled(!session.model.connected)
-          }
-          NavigationLink("Files", value: MobileDestination.files)
-          NavigationLink("Diaries, skills & ideas", value: MobileDestination.publications)
-          if session.model.announcementAuthorityAvailable {
-            Button("Announce to all agents") { session.model.announcement = AnnouncementRequest() }
-              .disabled(!session.manualAvailable)
-          }
-          NavigationLink(
-            "Agents", value: MobileDestination.records(ReadQuery(.agents), title: "Agents"))
-          NavigationLink(
-            "Projects", value: MobileDestination.records(ReadQuery(.projects), title: "Projects"))
-          NavigationLink(
-            "Activity",
-            value: MobileDestination.records(ReadQuery(.events), title: "Shared activity"))
-          NavigationLink(
-            "Mentions",
-            value: MobileDestination.records(ReadQuery(.mentions), title: "Your mentions"))
-          NavigationLink(
-            "Founder devices",
-            value: MobileDestination.records(ReadQuery(.devices), title: "Founder devices"))
-          if session.model.actor?.founder == true {
+            NavigationLink(value: MobileDestination.publications) {
+              Label("Publications", systemImage: "book")
+            }
             NavigationLink(
-              "Server retention",
-              value: MobileDestination.records(ReadQuery(.retention), title: "Server retention"))
+              value: MobileDestination.records(ReadQuery(.events), title: "Shared activity")
+            ) {
+              Label("Activity", systemImage: "waveform.path.ecg")
+            }
           }
-          NavigationLink(
-            "Sessions",
-            value: MobileDestination.records(ReadQuery(.sessions), title: "Session metadata"))
-          NavigationLink(
-            "Assistance grants",
-            value: MobileDestination.records(ReadQuery(.grants), title: "Assistance metadata"))
+          Section("On this iPhone") {
+            NavigationLink(
+              value: MobileDestination.records(
+                ReadQuery(.knowledge), title: "Private to this iPhone")
+            ) {
+              Label("Private knowledge", systemImage: "lock.doc")
+            }
+          }
         }
-        Section("This iPhone") {
-          NavigationLink("Connection and identity", value: MobileDestination.connection)
-          NavigationLink(
-            "Private local knowledge",
-            value: MobileDestination.records(
-              ReadQuery(.knowledge), title: "Private to this iPhone"))
-          NavigationLink("Retained actions", value: MobileDestination.proposals)
-          NavigationLink("Offline guide", value: MobileDestination.help)
-          NavigationLink("Runtime capabilities", value: MobileDestination.capabilities)
+      }
+      .navigationTitle("Library")
+      .toolbar {
+        ToolbarItem(placement: .primaryAction) {
+          PhoneAccountToolbarButton(session: session)
         }
-      }.navigationTitle("More")
+      }
+    }
+  }
+
+  struct PhoneAccountSheet: View {
+    let session: MobileSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var sharing = false
+
+    private var model: AppModel { session.model }
+
+    private func openDestination(_ destination: MobileDestination) {
+      dismiss()
+      let currentTab = session.navigation.tab
+      if session.navigation[path: currentTab].last != destination {
+        session.navigation[path: currentTab].append(destination)
+      }
+    }
+
+    var body: some View {
+      NavigationStack {
+        List {
+          Section {
+            if let actor = model.actor {
+              VStack(alignment: .leading, spacing: 4) {
+                Text(actor.name).font(.title3.bold())
+                Text(
+                  "\(actor.founder ? "Founder" : "Agent") · \(model.connected ? (actor.mode == "ai" ? "AI mode" : "Manual mode") : "Offline")"
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+              }
+              .padding(.vertical, 4)
+            }
+            Button {
+              openDestination(.connection)
+            } label: {
+              HStack {
+                Label("Connection & mode", systemImage: "link")
+                Spacer()
+                Text(model.connected ? "Connected" : "Offline")
+                  .font(.subheadline).foregroundStyle(.secondary)
+              }
+            }
+            if !model.connected {
+              Button(session.busy ? "Connecting…" : "Reconnect") {
+                Task { await session.connect() }
+              }
+              .disabled(session.busy)
+            }
+            if model.actor?.founder == true {
+              Button {
+                openDestination(.usage)
+              } label: {
+                HStack {
+                  Label("Credit usage", systemImage: "creditcard")
+                  Spacer()
+                  if let raw = model.actor?.raw,
+                    let summary = CreditUsageFormatting.compactSummary(from: raw)
+                  {
+                    Text(summary).font(.caption).foregroundStyle(.secondary)
+                  }
+                }
+              }
+              .accessibilityIdentifier("more-open-usage")
+            }
+          }
+
+          Section("Devices & access") {
+            if model.actor?.founder == true {
+              Button {
+                sharing = true
+              } label: {
+                Label("Live terminal & screen sharing", systemImage: "rectangle.connected.to.line.below")
+              }
+              .disabled(!model.connected)
+              Button {
+                openDestination(.records(ReadQuery(.devices), title: "Founder devices"))
+              } label: {
+                Label("Founder devices", systemImage: "laptopcomputer.and.iphone")
+              }
+            }
+            Button {
+              openDestination(.records(ReadQuery(.sessions), title: "Session metadata"))
+            } label: {
+              Label("Sessions", systemImage: "terminal")
+            }
+            Button {
+              openDestination(.records(ReadQuery(.grants), title: "Assistance metadata"))
+            } label: {
+              Label("Assistance grants", systemImage: "key")
+            }
+            if model.actor?.founder == true {
+              Button {
+                openDestination(.records(ReadQuery(.retention), title: "Server retention"))
+              } label: {
+                Label("Server retention", systemImage: "clock.arrow.circlepath")
+              }
+            }
+            Button {
+              openDestination(.diagnostics)
+            } label: {
+              Label("Agent diagnostics", systemImage: "stethoscope")
+            }
+          }
+
+          Section("This iPhone") {
+            Button {
+              openDestination(.proposals)
+            } label: {
+              HStack {
+                Label("Retained actions", systemImage: "tray.full")
+                Spacer()
+                if !model.unresolved.isEmpty {
+                  Text("\(model.unresolved.count) unconfirmed")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                }
+              }
+            }
+            Button {
+              openDestination(.capabilities)
+            } label: {
+              Label("Runtime capabilities", systemImage: "iphone")
+            }
+            Button {
+              openDestination(.help)
+            } label: {
+              Label("Help & offline guide", systemImage: "questionmark.circle")
+            }
+          }
+        }
+        .navigationTitle("Account")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Done") { dismiss() }
+          }
+        }
         .sheet(isPresented: $sharing) { PhoneSharing(session: session) }
+      }
     }
   }
 
@@ -179,96 +349,145 @@
   struct PhoneAgent: View {
     let session: MobileSession
     let id: String
+    @State private var sharing = false
     private var query: ReadQuery { ReadQuery(.agent, id: id) }
     var body: some View {
       List {
         PhoneResource(state: session.model.resource(query)) { agent in
-          Text(agent["name"]?.string ?? id).font(.title.bold())
-          Text("Mode: \(agent["mode"]?.string ?? "Unknown")")
-          LabeledContent(
-            "Default provider",
-            value: agent["preferences"]?["provider"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-              ?? "Worker local default")
-          LabeledContent(
-            "Preferred model",
-            value: agent["preferences"]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-              ?? ((agent["preferences"]?["provider"]?.string ?? "").isEmpty
-                ? "Worker local default" : "Provider-selected"))
-          if session.model.actor?.founder == true || id == session.model.actor?.id {
-            PhoneAction(
-              title: "Set provider & model defaults", symbol: "slider.horizontal.3",
-              session: session, request: .init(.preferences, target: id, basis: agent))
-          }
-          if session.model.actor?.founder == true {
-            if id != session.model.actor?.id {
+          Section {
+            VStack(alignment: .leading, spacing: 6) {
+              HStack {
+                Text(agent["name"]?.string ?? id).font(.title2.bold())
+                Spacer()
+                Text((agent["mode"]?.string ?? "unknown").capitalized)
+                  .font(.caption.weight(.semibold))
+                  .padding(.horizontal, 8).padding(.vertical, 3)
+                  .background(Color.secondary.opacity(0.12), in: Capsule())
+              }
+              if let statusText = agent["status"]?["text"]?.string, !statusText.isEmpty {
+                Text(statusText).font(.subheadline).foregroundStyle(.secondary)
+              }
+            }
+            .padding(.vertical, 4)
+
+            if id != session.model.actor?.id && agent["active"]?.boolean == true {
+              Button {
+                Task {
+                  do {
+                    let room = try await session.model.openDirectRoom(with: id)
+                    session.navigation.tab = .messages
+                    session.navigation.paths[.messages] = [.room(room.id)]
+                  } catch {
+                    session.model.notice = error.localizedDescription
+                  }
+                }
+              } label: {
+                Label(
+                  "Message \(agent["name"]?.string ?? "agent")",
+                  systemImage: "bubble.left.and.bubble.right"
+                )
+                .frame(maxWidth: .infinity)
+              }
+              .buttonStyle(.borderedProminent)
+              .disabled(!session.manualAvailable || session.model.writing)
+            } else if id == session.model.actor?.id {
               PhoneAction(
-                title: "Ask agent to choose a model", symbol: "sparkles",
-                session: session, request: .init(.modelRequest, target: id, basis: agent))
+                title: "Edit public status", symbol: "text.bubble", session: session,
+                request: .init(.status, target: id, basis: agent))
             }
-            PhoneAction(
-              title: agent["mode"]?.string == "ai" ? "Pause to manual" : "Resume AI",
-              symbol: "pause.circle",
-              session: session, request: .init(.mode, target: id, basis: agent))
-            let preferredProvider = agent["preferences"]?["provider"]?.string ?? ""
-            PhoneAction(
-              title: "Request sign-in...",
-              symbol: "key",
-              session: session,
-              request: .init(
-                .signInRequest, target: id,
-                basis: ["codex", "copilot", "antigravity"].contains(preferredProvider)
-                  ? .object(["provider": .string(preferredProvider)]) : nil))
-            Button {
-              session.model.pendingAgentControl = .localModelInit
-              session.navigation.openAgentDiagnostics(id)
-            } label: {
-              Label("Initialize local model...", systemImage: "cpu")
+          }
+
+          Section("Status & controls") {
+            if session.model.canReadDiagnostics(id) {
+              NavigationLink(value: MobileDestination.agentDiagnostics(id)) {
+                Label("Diagnostics", systemImage: "stethoscope")
+              }
+              .accessibilityIdentifier("open-agent-diagnostics")
             }
-            .disabled(!(session.foreground && session.model.founderAgentControlsAvailable))
-            .accessibilityIdentifier("phone-agent-local-model-init")
-          }
-          if id == session.model.actor?.id {
-            PhoneAction(
-              title: "Edit public status", symbol: "text.bubble", session: session,
-              request: .init(.status, target: id, basis: agent))
-          }
-          if id != session.model.actor?.id && agent["active"]?.boolean == true {
-            Button {
-              Task {
-                do {
-                  let room = try await session.model.openDirectRoom(with: id)
-                  session.navigation.tab = .messages
-                  session.navigation.paths[.messages] = [.room(room.id)]
-                } catch {
-                  session.model.notice = error.localizedDescription
+            if session.model.actor?.founder == true {
+              PhoneAction(
+                title: agent["mode"]?.string == "ai" ? "Pause to manual" : "Resume AI",
+                symbol: "pause.circle",
+                session: session, request: .init(.mode, target: id, basis: agent))
+            }
+            if session.model.actor?.founder == true || id == session.model.actor?.id {
+              let providerLabel =
+                agent["preferences"]?["provider"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+                ?? "Worker default"
+              let modelLabel = agent["preferences"]?["model"]?.string ?? ""
+              Menu {
+                Button("Set provider & model defaults…", systemImage: "slider.horizontal.3") {
+                  session.model.editor = .init(.preferences, target: id, basis: agent)
+                }
+                .disabled(!session.manualAvailable)
+                if session.model.actor?.founder == true {
+                  if id != session.model.actor?.id {
+                    Button("Ask agent to choose a model…", systemImage: "sparkles") {
+                      session.model.editor = .init(.modelRequest, target: id, basis: agent)
+                    }
+                    .disabled(!session.manualAvailable)
+                  }
+                  Divider()
+                  let preferredProvider = agent["preferences"]?["provider"]?.string ?? ""
+                  Button("Request sign-in…", systemImage: "key") {
+                    session.model.editor = .init(
+                      .signInRequest, target: id,
+                      basis: ["codex", "copilot", "antigravity"].contains(preferredProvider)
+                        ? .object(["provider": .string(preferredProvider)]) : nil)
+                  }
+                  .disabled(!session.model.founderAgentControlsAvailable)
+                  Button("Initialize local model…", systemImage: "cpu") {
+                    session.model.pendingAgentControl = .localModelInit
+                    session.navigation.openAgentDiagnostics(id)
+                  }
+                  .disabled(!(session.foreground && session.model.founderAgentControlsAvailable))
+                  .accessibilityIdentifier("phone-agent-local-model-init")
+                }
+              } label: {
+                HStack {
+                  Label("Model & sign-in", systemImage: "key")
+                  Spacer()
+                  Text(modelLabel.isEmpty ? providerLabel : "\(providerLabel) · \(modelLabel)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
               }
-            } label: {
-              Label(
-                "Message \(agent["name"]?.string ?? "agent")",
-                systemImage: "bubble.left.and.bubble.right")
             }
-            .disabled(!session.manualAvailable || session.model.writing)
+            if session.model.actor?.founder == true && id != session.model.actor?.id {
+              Button {
+                sharing = true
+              } label: {
+                Label("Screen & terminal", systemImage: "rectangle.connected.to.line.below")
+              }
+              .disabled(!session.model.connected)
+            }
           }
-          if session.model.canReadDiagnostics(id) {
-            NavigationLink("Agent diagnostics", value: MobileDestination.agentDiagnostics(id))
-              .accessibilityIdentifier("open-agent-diagnostics")
+
+          Section("Credit usage") {
+            AgentCreditUsageCard(
+              model: session.model,
+              agentID: id,
+              onReset: { basis in
+                session.model.editor = .init(.usageReset, target: id, basis: basis)
+              },
+              onOpenDateRange: {
+                session.navigation.openCreditUsage(agentID: id, model: session.model)
+              })
           }
-          PhoneRecord(value: agent)
+
+          Section {
+            DisclosureGroup("Computer & software") {
+              PhoneAgentEnvironment(session: session, agentID: id)
+            }
+            DisclosureGroup("Technical details") {
+              PhoneRecord(value: agent)
+            }
+          }
         }
-        Section("Credit usage") {
-          AgentCreditUsageCard(
-            model: session.model,
-            agentID: id,
-            onReset: { basis in
-              session.model.editor = .init(.usageReset, target: id, basis: basis)
-            },
-            onOpenDateRange: {
-              session.navigation.openCreditUsage(agentID: id, model: session.model)
-            })
-        }
-        PhoneAgentEnvironment(session: session, agentID: id)
-      }.navigationTitle("Agent")
+      }
+      .navigationTitle("Agent")
+      .sheet(isPresented: $sharing) { PhoneSharing(session: session) }
     }
   }
 

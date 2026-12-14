@@ -11,16 +11,16 @@ struct AdaptiveMobileTests {
   func agentDiagnosticsKeepTheSelectedAgentAndRemainRoutableOffline() {
     let session = MobileSession(preview: true)
     let original = MobileDestination.agent(PreviewIDs.atlas)
-    session.navigation.tab = .more
-    session.navigation[path: .more] = [original, .agentDiagnostics(PreviewIDs.atlas)]
+    session.navigation.tab = .agents
+    session.navigation[path: .agents] = [original, .agentDiagnostics(PreviewIDs.atlas)]
     #expect(session.navigation.screen(model: session.model).section == .diagnostics)
     #expect(session.navigation.screen(model: session.model).queries.isEmpty)
-    #expect(session.navigation[path: .more].first == original)
+    #expect(session.navigation[path: .agents].first == original)
     #expect(!session.foreground)
     #expect(!session.model.founderAgentControlsAvailable)
-    session.navigation[path: .more].removeLast()
-    #expect(session.navigation[path: .more] == [original])
-    session.navigation[path: .more].append(.diagnostics)
+    session.navigation[path: .agents].removeLast()
+    #expect(session.navigation[path: .agents] == [original])
+    session.navigation[path: .agents].append(.diagnostics)
     #expect(session.navigation.screen(model: session.model).section == .diagnostics)
   }
 
@@ -61,8 +61,8 @@ struct AdaptiveMobileTests {
   @Test
   func agentDetailsObserveComputerReportsWithoutChangingExecutionSlots() {
     let session = MobileSession(preview: true)
-    session.navigation.tab = .more
-    session.navigation[path: .more] = [.agent(PreviewIDs.atlas)]
+    session.navigation.tab = .agents
+    session.navigation[path: .agents] = [.agent(PreviewIDs.atlas)]
     let screen = session.navigation.screen(model: session.model)
     #expect(screen.section == .agents)
     #expect(
@@ -71,7 +71,7 @@ struct AdaptiveMobileTests {
       ])
     session.navigation.openCreditUsage(agentID: PreviewIDs.atlas, model: session.model)
     #expect(session.model.selectedUsageAgentID == PreviewIDs.atlas)
-    #expect(session.navigation[path: .more].last == .usage)
+    #expect(session.navigation[path: .agents].last == .usage)
     #expect(session.navigation.screen(model: session.model).section == .usage)
   }
   @Test
@@ -121,7 +121,7 @@ struct AdaptiveMobileTests {
     #expect(
       queries == [list, ReadQuery(.task, id: PreviewIDs.task)]
         + section.queries(taskID: PreviewIDs.task))
-    navigation.tab = .more
+    navigation.tab = .library
     #expect(navigation.screen(model: session.model).queries.isEmpty)
     #expect(navigation[path: .tasks].count == 1)
   }
@@ -318,12 +318,14 @@ struct AdaptiveMobileTests {
     #expect(session.screenshots)
     #expect(session.model.connected)
     #expect(session.model.actor?.name == "Elena Vance")
-    #expect(session.navigation.tab == .chat)
+    #expect(session.navigation.tab == .messages)
+    #expect(session.navigation[path: .messages] == [.aiAssistant])
     #expect(session.model.chats.count == 2)
     #expect(session.model.chatProviders.contains { $0.id == "gemini" && $0.ready })
 
     let queries: [ReadQuery] = [
       ReadQuery(.tasks),
+      ReadQuery(.taskSummary),
       ReadQuery(.task, id: AppStoreDemoIDs.mtlsTask),
       ReadQuery(.discussion, id: AppStoreDemoIDs.mtlsTask),
       ReadQuery(.runs, id: AppStoreDemoIDs.mtlsTask),
@@ -391,7 +393,7 @@ struct AdaptiveMobileTests {
 
   @Test
   func chatTabSyncsNavigationRunsNonDestructiveReadsAndConfirmsDestructiveMutations() async throws {
-    #expect(MobileTab.allCases.map(\.rawValue) == ["Home", "Chat", "Tasks", "Messages", "More"])
+    #expect(MobileTab.allCases.map(\.rawValue) == ["Tasks", "Messages", "Agents", "Library"])
 
     let credStore = InMemoryMobileChatCredentialStore()
     let mobileClient = MobileChatModelClient(credentialStore: credStore)
@@ -407,7 +409,8 @@ struct AdaptiveMobileTests {
     let root = try fixtureDirectory()
     let session = MobileSession(preview: true, root: root)
     await session.activate()
-    session.navigation.tab = .chat
+    session.navigation.tab = .messages
+    session.navigation[path: .messages] = [.aiAssistant]
     #expect(session.navigation.screen(model: session.model).section == .chat)
 
     // 1. Non-destructive multi-step read executes automatically without confirmation.

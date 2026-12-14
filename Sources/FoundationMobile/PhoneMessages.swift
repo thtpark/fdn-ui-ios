@@ -50,89 +50,111 @@
       }
     }
 
+    private var roomFilterLabel: String {
+      switch model.roomFilter {
+      case "direct": "Direct"
+      case "group": "Groups"
+      case "project": "Projects"
+      default: "All"
+      }
+    }
+
     var body: some View {
       @Bindable var model = session.model
-      List {
-        Section {
-          Picker("Filter", selection: $model.roomFilter) {
-            Text("All").tag("all")
-            Text("1:1").tag("direct")
-            Text("Groups").tag("group")
-            Text("Projects").tag("project")
+      VStack(spacing: 0) {
+        PhoneStatusCallout(session: session)
+        List {
+          if model.roomFilter != "all" {
+            Section {
+              HStack {
+                Text("Filtered: \(roomFilterLabel)")
+                  .font(.footnote.weight(.medium))
+                  .foregroundStyle(Color.accentColor)
+                Spacer()
+                Button("Clear") { model.roomFilter = "all" }
+                  .font(.footnote.weight(.medium))
+              }
+            }
           }
-          .pickerStyle(.segmented)
-          .accessibilityIdentifier("phone-messages-filter")
 
-          if (model.roomFilter == "all" || model.roomFilter == "direct")
-            && !availableDirectPeers.isEmpty && search.isEmpty
-          {
-            ScrollView(.horizontal, showsIndicators: false) {
-              HStack(spacing: 8) {
-                ForEach(availableDirectPeers, id: \.id) { peer in
-                  Button {
-                    guard let peerID = peer.id else { return }
-                    Task {
-                      do {
-                        let room = try await model.openDirectRoom(with: peerID)
-                        session.navigation.paths[.messages] = [.room(room.id)]
-                      } catch {
-                        model.notice = error.localizedDescription
-                      }
-                    }
-                  } label: {
-                    Label(peer["name"]?.string ?? "Agent", systemImage: "plus.bubble")
-                      .font(.caption.weight(.medium))
-                      .padding(.horizontal, 10).padding(.vertical, 6)
-                      .background(Color.accentColor.opacity(0.12), in: Capsule())
+          if model.actor?.founder == true && search.isEmpty && model.roomFilter == "all" {
+            Section {
+              NavigationLink(value: MobileDestination.aiAssistant) {
+                HStack(spacing: 12) {
+                  ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                      .fill(Color.accentColor.opacity(0.14))
+                      .frame(width: 40, height: 40)
+                    Image(systemName: "sparkles")
+                      .foregroundStyle(Color.accentColor)
                   }
-                  .buttonStyle(.plain)
-                  .disabled(!session.manualAvailable || model.writing)
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text("AI assistant").font(.headline)
+                    Text("History on this iPhone")
+                      .font(.subheadline)
+                      .foregroundStyle(.secondary)
+                  }
                 }
+                .padding(.vertical, 2)
               }
-              .padding(.vertical, 2)
+              .accessibilityIdentifier("phone-messages-ai-assistant")
             }
           }
-        }
 
-        if !protectedHandoffs.isEmpty {
-          Section("Agent alerts & handoffs") {
-            ForEach(protectedHandoffs, id: \.id) { handoff in
-              VStack(alignment: .leading, spacing: 10) {
-                EntityLink(handoff["sender_id"]?.string).font(.headline)
-                MessageContent(model: model, message: handoff)
-                HumanHelpButton(model: model, message: handoff)
+          if !protectedHandoffs.isEmpty {
+            Section("Agent alerts & handoffs") {
+              ForEach(protectedHandoffs, id: \.id) { handoff in
+                VStack(alignment: .leading, spacing: 10) {
+                  EntityLink(handoff["sender_id"]?.string).font(.headline)
+                  MessageContent(model: model, message: handoff)
+                  HumanHelpButton(model: model, message: handoff)
+                }
+                .padding(.vertical, 6)
               }
-              .padding(.vertical, 6)
             }
           }
-        }
 
-        Section(
-          model.resource(roomsQuery).value == nil
-            ? "Conversations"
-            : "\(filteredRooms.count) conversations"
-        ) {
-          PhoneResource(state: model.resource(roomsQuery)) { _ in
-            if filteredRooms.isEmpty {
-              Text("No conversations yet. Tap the compose button to message an agent or group.")
-                .foregroundStyle(.secondary)
-            }
-            ForEach(filteredRooms) { room in
-              NavigationLink(value: MobileDestination.room(room.id)) {
-                PhoneRoomRow(model: model, room: room)
+          Section(
+            model.resource(roomsQuery).value == nil
+              ? "Conversations"
+              : "\(filteredRooms.count) conversations"
+          ) {
+            PhoneResource(state: model.resource(roomsQuery)) { _ in
+              if filteredRooms.isEmpty {
+                Text("No conversations yet. Tap compose to message an agent or group.")
+                  .foregroundStyle(.secondary)
               }
-              .accessibilityIdentifier("room-row-\(room.id)")
+              ForEach(filteredRooms) { room in
+                NavigationLink(value: MobileDestination.room(room.id)) {
+                  PhoneRoomRow(model: model, room: room)
+                }
+                .accessibilityIdentifier("room-row-\(room.id)")
+              }
             }
           }
         }
       }
-      .searchable(text: $search, prompt: "Search chats or agents")
+      .searchable(text: $search, prompt: "Search conversations")
       .navigationTitle("Messages")
       .toolbar {
-        if #available(iOS 27, *) {
-          ToolbarItem(placement: .topBarPinnedTrailing) { composeButton }
-        } else {
-          ToolbarItem(placement: .primaryAction) { composeButton }
+        ToolbarItemGroup(placement: .primaryAction) {
+          Menu {
+            ForEach(
+              [("all", "All conversations"), ("direct", "Direct"), ("group", "Groups"), ("project", "Projects")],
+              id: \.0
+            ) { tag, title in
+              Button {
+                model.roomFilter = tag
+              } label: {
+                Label(title, systemImage: model.roomFilter == tag ? "checkmark" : "line.3.horizontal.decrease")
+              }
+            }
+          } label: {
+            Label("Filter conversations", systemImage: "line.3.horizontal.decrease")
+          }
+          .accessibilityIdentifier("phone-messages-filter")
+          composeButton
+          PhoneAccountToolbarButton(session: session)
         }
       }
       .sheet(isPresented: $showingNewRoom) {
@@ -140,14 +162,29 @@
       }
     }
 
-    private var composeButton: some View {
-      Button {
-        showingNewRoom = true
-      } label: {
-        Label("New chat", systemImage: "square.and.pencil")
+    @ViewBuilder private var composeButton: some View {
+      if model.announcementAuthorityAvailable {
+        Menu {
+          Button("New conversation…", systemImage: "square.and.pencil") {
+            showingNewRoom = true
+          }
+          Button("Announce to all agents…", systemImage: "megaphone") {
+            model.announcement = AnnouncementRequest()
+          }
+        } label: {
+          Label("New message", systemImage: "square.and.pencil")
+        }
+        .disabled(!session.manualAvailable || model.writing)
+        .accessibilityIdentifier("phone-new-room")
+      } else {
+        Button {
+          showingNewRoom = true
+        } label: {
+          Label("New chat", systemImage: "square.and.pencil")
+        }
+        .disabled(!session.manualAvailable || model.writing)
+        .accessibilityIdentifier("phone-new-room")
       }
-      .disabled(!session.manualAvailable || model.writing)
-      .accessibilityIdentifier("phone-new-room")
     }
   }
 

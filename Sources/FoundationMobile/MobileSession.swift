@@ -420,20 +420,21 @@ public final class MobileSession {
   public func applyScreenshotPage(_ page: String) {
     switch page {
     case "home":
-      navigation.tab = .home
-      navigation.paths[.home] = []
+      UserDefaults.standard.set(TaskViewMode.focus.rawValue, forKey: "foundation.tasks.viewMode")
+      navigation.tab = .tasks
+      navigation.paths[.tasks] = []
     case "chat":
       model.selectedChatID = AppStoreDemoIDs.mainChatID
       model.selectedChatProvider = "gemini"
       model.selectedChatModel = "gemini-2.5-pro"
-      navigation.tab = .chat
-      navigation.paths[.chat] = []
+      navigation.tab = .messages
+      navigation.paths[.messages] = [.aiAssistant]
     case "chat-confirm":
       model.selectedChatID = AppStoreDemoIDs.confirmChatID
       model.selectedChatProvider = "gemini"
       model.selectedChatModel = "gemini-2.5-pro"
-      navigation.tab = .chat
-      navigation.paths[.chat] = []
+      navigation.tab = .messages
+      navigation.paths[.messages] = [.aiAssistant]
       Task {
         await model.sendChatPrompt("Reset Kestrel runtime before switching to bf16")
       }
@@ -461,37 +462,33 @@ public final class MobileSession {
       navigation.tab = .messages
       navigation.paths[.messages] = [.room(AppStoreDemoIDs.atlasRoom)]
     case "agent-detail":
-      navigation.tab = .more
-      navigation.paths[.more] = [
-        .records(ReadQuery(.agents), title: "Agents"),
-        .agent(AppStoreDemoIDs.atlas),
-      ]
+      navigation.tab = .agents
+      navigation.paths[.agents] = [.agent(AppStoreDemoIDs.atlas)]
     case "agent-diagnostics":
-      navigation.tab = .more
-      navigation.paths[.more] = [
-        .records(ReadQuery(.agents), title: "Agents"),
+      navigation.tab = .agents
+      navigation.paths[.agents] = [
         .agent(AppStoreDemoIDs.atlas),
         .agentDiagnostics(AppStoreDemoIDs.atlas),
       ]
     case "credit-usage":
       model.selectedUsageAgentID = ""
-      navigation.tab = .more
-      navigation.paths[.more] = [.usage]
+      navigation.tab = .library
+      navigation.paths[.library] = [.usage]
     case "shared-notes":
       navigation.noteScope = "company"
-      navigation.tab = .more
-      navigation.paths[.more] = [.notes]
+      navigation.tab = .library
+      navigation.paths[.library] = [.notes]
     case "shared-files":
       UserDefaults.standard.set(
         SharedFileViewMode.icons.rawValue, forKey: "foundation.mobile.files.viewMode")
-      navigation.tab = .more
-      navigation.paths[.more] = [.files]
+      navigation.tab = .library
+      navigation.paths[.library] = [.files]
     case "publications":
-      navigation.tab = .more
-      navigation.paths[.more] = [.publications]
+      navigation.tab = .library
+      navigation.paths[.library] = [.publications]
     case "more":
-      navigation.tab = .more
-      navigation.paths[.more] = []
+      navigation.tab = .library
+      navigation.paths[.library] = []
     default:
       break
     }
