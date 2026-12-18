@@ -22,6 +22,8 @@ targets:
     sources:
       - App
       - Assets
+      - path: LICENSE
+        buildPhase: resources
       - path: .build/noVNC
         type: folder
         buildPhase: resources

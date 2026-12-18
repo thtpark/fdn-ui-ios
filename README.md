@@ -1,6 +1,12 @@
 # Foundation for iOS
 
-[The Foundation Philosophy](MANIFESTO.md) · [Apache License 2.0](LICENSE)
+[The Foundation Philosophy](MANIFESTO.md) · [Foundation Community License 1.0](LICENSE)
+
+Foundation is source-available. You can self-host it, adapt it privately, and
+sell the work your team produces. You can share copies for free under the
+same terms. Selling Foundation or a modified version, or charging for hosted
+access to either, requires separate written permission. Earlier versions
+retain the licenses under which they were released.
 
 A native SwiftUI **foreground Founder-device app**, development version 0.3.28.
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
