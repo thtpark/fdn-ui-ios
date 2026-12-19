@@ -27,6 +27,7 @@
                 Text(item["name"]?.string ?? item.id ?? "Unknown").tag(item.id ?? "")
               }
             }
+            .accessibilityIdentifier("notes-target-picker")
           }
           Text("Shared with the team").font(.footnote).foregroundStyle(.secondary)
           if scope == "company" || !target.isEmpty {
