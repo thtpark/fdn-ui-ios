@@ -235,19 +235,29 @@
           .accessibilityIdentifier("note-conflict-basis-disclosure")
         }
 
+        let displayedRevision = state.currentNoteRevision
+
         Button("Refresh current note") {
           Task { await state.refreshCurrentNote() }
         }
-        .disabled(!model.connected || state.saving)
+        .disabled(
+          !model.connected || state.saving || state.refreshingCurrentNote || state.reconcilingNote
+        )
         .accessibilityIdentifier("note-conflict-refresh")
 
         Button(
-          state.currentNoteRevision.map { "Reconcile with revision \($0)" }
+          displayedRevision.map { "Reconcile with revision \($0)" }
             ?? "Reconcile with current note"
         ) {
-          Task { _ = await state.reconcileWithCurrentNote() }
+          guard let expectedRevision = displayedRevision else { return }
+          Task {
+            _ = await state.reconcileWithCurrentNote(expectedRevision: expectedRevision)
+          }
         }
-        .disabled(state.currentNoteRevision == nil || state.hasUnresolvedDraft || state.saving)
+        .disabled(
+          displayedRevision == nil || state.hasUnresolvedDraft || state.saving
+            || state.refreshingCurrentNote || state.reconcilingNote
+        )
         .accessibilityIdentifier("note-reconcile-confirm")
       }
     }

@@ -34,7 +34,13 @@ public final class PhoneEditorState {
   public private(set) var noteScopeBasis: JSONValue?
   public private(set) var currentNote: JSONValue?
   public private(set) var needsNoteReconciliation = false
+  public private(set) var refreshingCurrentNote = false
+  public private(set) var reconcilingNote = false
   @ObservationIgnored private var autosave: Task<Void, Never>?
+  @ObservationIgnored private var noteRefreshTask: Task<Void, Never>?
+  @ObservationIgnored private var noteRefreshCount = 0
+  @ObservationIgnored private var noteRefreshGeneration: UInt64 = 0
+  @ObservationIgnored var autosavePersistGate: (@MainActor () async -> Void)?
 
   public var model: AppModel { session.model }
 
@@ -94,7 +100,9 @@ public final class PhoneEditorState {
   public func canPublish(modelSelectionAllowed: Bool = true) -> Bool {
     guard !hasUnresolvedDraft else { return false }
     if initialRequest.kind == .note {
-      guard !needsNoteReconciliation, activeRequest.reviewedRevision != nil else {
+      guard !needsNoteReconciliation, activeRequest.reviewedRevision != nil,
+        !refreshingCurrentNote, !reconcilingNote
+      else {
         return false
       }
     }
@@ -197,12 +205,19 @@ public final class PhoneEditorState {
   }
 
   public func scheduleAutosave() {
+    scheduleAutosave(delay: .milliseconds(300))
+  }
+
+  func scheduleAutosave(delay: Duration) {
     guard loaded else { return }
     autosave?.cancel()
     autosave = Task { [weak self] in
       do {
-        try await Task.sleep(for: .milliseconds(300))
+        if delay > .zero {
+          try await Task.sleep(for: delay)
+        }
         guard let self, !Task.isCancelled else { return }
+        await self.autosavePersistGate?()
         try await self.persist()
       } catch is CancellationError {
       } catch {
@@ -221,6 +236,10 @@ public final class PhoneEditorState {
   public func teardown() {
     autosave?.cancel()
     autosave = nil
+    noteRefreshTask?.cancel()
+    noteRefreshTask = nil
+    noteRefreshCount = 0
+    refreshingCurrentNote = false
     model.setDraftFlusher(nil)
     model.setEditorCancellation(nil)
   }
@@ -249,48 +268,121 @@ public final class PhoneEditorState {
     }
   }
 
-  public func refreshCurrentNote() async {
-    guard initialRequest.kind == .note else { return }
-    do {
-      let inspection = try makeNoteInspectionMutation()
-      guard let fresh = try await model.inspectBasis(inspection) else {
-        throw CLIFailure.protocolError("Current note record was not returned.")
-      }
-      currentNote = fresh
-      noteScopeBasis = fresh
-      failure = nil
-      let freshRevision = fresh["revision"]?.integer
-      if savedNoteBasisRevision == nil || savedNoteBasisRevision != freshRevision {
-        needsNoteReconciliation = true
-      }
-    } catch {
-      failure = error.localizedDescription
+  private func joinPendingNoteRefreshes() async {
+    var joinedGeneration: UInt64 = 0
+    while let pendingRefresh = noteRefreshTask, noteRefreshGeneration != joinedGeneration {
+      joinedGeneration = noteRefreshGeneration
+      await pendingRefresh.value
     }
   }
 
+  public func refreshCurrentNote() async {
+    guard initialRequest.kind == .note else { return }
+    let previousRefresh = noteRefreshTask
+    noteRefreshGeneration &+= 1
+    let generation = noteRefreshGeneration
+    noteRefreshCount += 1
+    refreshingCurrentNote = true
+    let task = Task { [weak self] in
+      defer {
+        if let self {
+          self.noteRefreshCount = max(0, self.noteRefreshCount - 1)
+          if self.noteRefreshGeneration == generation {
+            self.noteRefreshTask = nil
+          }
+          self.refreshingCurrentNote = self.noteRefreshCount > 0
+        }
+      }
+      await previousRefresh?.value
+      guard let self, !Task.isCancelled else { return }
+      do {
+        let inspection = try self.makeNoteInspectionMutation()
+        guard let fresh = try await self.model.inspectBasis(inspection) else {
+          throw CLIFailure.protocolError("Current note record was not returned.")
+        }
+        guard !Task.isCancelled, self.noteRefreshGeneration == generation else { return }
+        self.noteScopeBasis = fresh
+        self.failure = nil
+        let freshRevision = fresh["revision"]?.integer
+        if self.needsNoteReconciliation || self.savedNoteBasisRevision == nil
+          || self.savedNoteBasisRevision != freshRevision
+        {
+          self.currentNote = fresh
+          self.needsNoteReconciliation = true
+        } else {
+          self.currentNote = nil
+        }
+      } catch is CancellationError {
+      } catch {
+        guard self.noteRefreshGeneration == generation else { return }
+        self.failure = error.localizedDescription
+      }
+    }
+    noteRefreshTask = task
+    await task.value
+  }
+
   @discardableResult
-  public func reconcileWithCurrentNote() async -> Bool {
-    guard initialRequest.kind == .note else { return false }
+  public func reconcileWithCurrentNote(expectedRevision: Int64) async -> Bool {
+    guard initialRequest.kind == .note, !saving, !reconcilingNote else { return false }
+    reconcilingNote = true
+    defer { reconcilingNote = false }
     await joinAutosave()
+    await joinPendingNoteRefreshes()
     guard !hasUnresolvedDraft else {
+      try? await persist()
       failure =
         "This draft has an unresolved dispatched action. Reconcile the original operation in Diagnostics first."
       return false
     }
-    guard let targetNote = currentNote, targetNote["revision"]?.integer != nil else {
+    guard let targetNote = currentNote, let actualRevision = targetNote["revision"]?.integer else {
+      try? await persist()
       failure = "Refresh and review the current note revision before reconciling."
       return false
     }
-    activeRequest.basis = targetNote
-    noteScopeBasis = targetNote
-    if model.editor?.id == initialRequest.id {
-      model.editor?.basis = targetNote
+    guard actualRevision == expectedRevision else {
+      needsNoteReconciliation = true
+      try? await persist()
+      failure =
+        "Current note advanced to revision \(actualRevision). Review revision \(actualRevision) before confirming reconciliation."
+      return false
     }
-    needsNoteReconciliation = false
-    currentNote = nil
-    failure = nil
+    var reconciledRequest = activeRequest
+    reconciledRequest.basis = targetNote
     do {
-      try await persist()
+      if loaded, let binding {
+        let payload = SavedPhoneEditorDraft(request: reconciledRequest, fields: draft)
+        let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(payload))
+        try await model.privateStore.saveDraft(value, key: draftKey, binding: binding)
+      }
+      await joinPendingNoteRefreshes()
+      guard !hasUnresolvedDraft else {
+        try? await persist()
+        failure =
+          "This draft has an unresolved dispatched action. Reconcile the original operation in Diagnostics first."
+        return false
+      }
+      if let latestRevision = currentNote?["revision"]?.integer, latestRevision != expectedRevision
+      {
+        needsNoteReconciliation = true
+        try? await persist()
+        failure =
+          "Current note advanced to revision \(latestRevision). Review revision \(latestRevision) before confirming reconciliation."
+        return false
+      }
+      guard currentNote?["revision"]?.integer == expectedRevision else {
+        try? await persist()
+        failure = "Refresh and review the current note revision before reconciling."
+        return false
+      }
+      activeRequest = reconciledRequest
+      noteScopeBasis = targetNote
+      if model.editor?.id == initialRequest.id {
+        model.editor?.basis = targetNote
+      }
+      needsNoteReconciliation = false
+      currentNote = nil
+      failure = nil
       return true
     } catch {
       failure = error.localizedDescription
@@ -300,12 +392,13 @@ public final class PhoneEditorState {
 
   @discardableResult
   public func publish(prepareDraft: (() throws -> Void)? = nil) async -> Bool {
-    guard !saving else { return false }
-    if initialRequest.kind == .note
-      && (needsNoteReconciliation || activeRequest.reviewedRevision == nil)
-    {
-      failure = "Compare the current note and explicitly reconcile changes before publishing."
-      return false
+    guard !saving, !reconcilingNote else { return false }
+    if initialRequest.kind == .note {
+      await joinPendingNoteRefreshes()
+      if needsNoteReconciliation || activeRequest.reviewedRevision == nil {
+        failure = "Compare the current note and explicitly reconcile changes before publishing."
+        return false
+      }
     }
     saving = true
     defer { saving = false }

@@ -765,7 +765,7 @@ struct AdaptiveMobileTests {
     // 3. Explicitly reconcile changes and publish against revision 3.
     editor2.draft.body = "Concurrent revision 3 note\n\nAuthor draft saved from revision 1"
     editor2.draft.reason = "Reconciled revision 1 draft with revision 3"
-    let reconciledWith3 = await editor2.reconcileWithCurrentNote()
+    let reconciledWith3 = await editor2.reconcileWithCurrentNote(expectedRevision: 3)
     #expect(reconciledWith3)
     #expect(!editor2.needsNoteReconciliation)
     #expect(editor2.currentNote == nil)
@@ -833,7 +833,7 @@ struct AdaptiveMobileTests {
     #expect(projEditor2.currentNoteRevision == 3)
     projEditor2.draft.body = "Project reconciled against 3"
     projEditor2.draft.reason = "Reconcile with 3"
-    #expect(await projEditor2.reconcileWithCurrentNote())
+    #expect(await projEditor2.reconcileWithCurrentNote(expectedRevision: 3))
     #expect(projEditor2.activeRequest.reviewedRevision == 3)
     #expect(projEditor2.canPublish())
 
@@ -863,7 +863,7 @@ struct AdaptiveMobileTests {
     )
 
     projEditor2.draft.body = "Project intervening rev 4 + reconciled draft"
-    #expect(await projEditor2.reconcileWithCurrentNote())
+    #expect(await projEditor2.reconcileWithCurrentNote(expectedRevision: 4))
     #expect(await projEditor2.publish())
     #expect((try await noteCLI.query(projectQuery).data)["revision"]?.integer == 5)
 
@@ -945,7 +945,7 @@ struct AdaptiveMobileTests {
 
     // Explicit reconciliation adopts revision 3 and permits publishing.
     reopened.draft.body = "Server company note at revision 3\n\nReconciled legacy draft"
-    #expect(await reopened.reconcileWithCurrentNote())
+    #expect(await reopened.reconcileWithCurrentNote(expectedRevision: 3))
     #expect(!reopened.needsNoteReconciliation)
     #expect(!reopened.hasUnknownNoteBasis)
     #expect(reopened.activeRequest.reviewedRevision == 3)
@@ -1019,6 +1019,170 @@ struct AdaptiveMobileTests {
     await session2.close()
   }
 
+  @Test
+  func staleReconciliationConfirmationIsRejectedWhenConcurrentRefreshAdvancesNoteDuringAutosave()
+    async throws
+  {
+    let fixtureRoot = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+    let appRoot = fixtureRoot.appendingPathComponent("AppRoot", isDirectory: true)
+    let gatedCLI = GatedNoteRefreshCLI(directory: fixtureRoot)
+    try writeFixtureNotes(
+      [
+        "company:": makeFixtureNote(
+          scope: "company", targetID: "", revision: 1, content: "Revision 1 baseline")
+      ],
+      in: fixtureRoot)
+
+    let companyQuery = ReadQuery(.note, scope: "company")
+    let session1 = MobileSession(preview: true, root: appRoot, client: gatedCLI)
+    await session1.activate()
+    await session1.model.load(companyQuery)
+    let rev1Note = try #require(session1.model.resource(companyQuery).value)
+    let editor1 = PhoneEditorState(
+      session: session1,
+      request: EditorRequest(.note, target: "note_company", basis: rev1Note))
+    await editor1.restore()
+    editor1.draft.body = "Author revision 1 draft"
+    editor1.draft.reason = "Drafted on revision 1"
+    try await editor1.persist()
+    editor1.teardown()
+    await session1.close()
+
+    for (nextRev, expectedRev) in [(Int64(2), Int64(1)), (Int64(3), Int64(2))] {
+      _ = try await gatedCLI.mutate(
+        Mutation(
+          .noteSet,
+          body: .object([
+            "scope": .string("company"),
+            "content": .string("Concurrent revision \(nextRev) note"),
+            "reason": .string("Advance company note to \(nextRev)"),
+          ]),
+          revision: expectedRev),
+        operationID: "advance_company_to_\(nextRev)")
+    }
+
+    let session2 = MobileSession(preview: true, root: appRoot, client: gatedCLI)
+    await session2.activate()
+    let binding = try #require(session2.model.binding)
+    await session2.model.load(companyQuery)
+    let rev3Note = try #require(session2.model.resource(companyQuery).value)
+    let editor = PhoneEditorState(
+      session: session2,
+      request: EditorRequest(.note, target: "note_company", basis: rev3Note))
+    await editor.restore()
+    #expect(editor.needsNoteReconciliation)
+    #expect(editor.savedNoteBasisRevision == 1)
+    #expect(editor.currentNoteRevision == 3)
+    #expect(!editor.canPublish())
+
+    // 1. Capture displayed revision 3 (as the button closure does) while an autosave write is in flight,
+    //    then complete a concurrent refresh to revision 4 before joinAutosave() returns.
+    let displayedRevision = try #require(editor.currentNoteRevision)
+    #expect(displayedRevision == 3)
+    let autosaveGate = AutosaveGate()
+    editor.autosavePersistGate = { await autosaveGate.waitAtGate() }
+    editor.draft.body = "Author draft merged after reviewing revision 3"
+    editor.draft.reason = "Reconcile against revision 3"
+    editor.scheduleAutosave(delay: .zero)
+    await autosaveGate.waitUntilEntered()
+
+    let confirmRev3Task = Task {
+      await editor.reconcileWithCurrentNote(expectedRevision: displayedRevision)
+    }
+
+    _ = try await gatedCLI.mutate(
+      Mutation(
+        .noteSet,
+        body: .object([
+          "scope": .string("company"),
+          "content": .string("Unreviewed concurrent revision 4 note"),
+          "reason": .string("Concurrent advance to 4 during autosave"),
+        ]),
+        revision: 3),
+      operationID: "advance_company_to_4_during_autosave")
+    await editor.refreshCurrentNote()
+    #expect(editor.currentNoteRevision == 4)
+
+    editor.autosavePersistGate = nil
+    autosaveGate.release()
+    let staleRev3Accepted = await confirmRev3Task.value
+    #expect(!staleRev3Accepted)
+    #expect(editor.needsNoteReconciliation)
+    #expect(!editor.canPublish())
+    #expect(editor.activeRequest.reviewedRevision == 1)
+    #expect(editor.savedNoteBasisRevision == 1)
+    #expect(editor.currentNoteRevision == 4)
+    #expect(editor.currentNoteContent == "Unreviewed concurrent revision 4 note")
+    #expect(editor.draft.body == "Author draft merged after reviewing revision 3")
+    #expect(editor.failure?.contains("revision 4") == true)
+    #expect(!(await editor.publish()))
+    #expect((try await gatedCLI.query(companyQuery).data)["revision"]?.integer == 4)
+
+    let savedOnDisk = try #require(
+      try await session2.model.privateStore.draft(key: editor.draftKey, binding: binding))
+    let decodedOnDisk = try PhoneEditorState.decodeSavedDraft(
+      savedOnDisk, matching: editor.initialRequest)
+    #expect(decodedOnDisk.fields.body == "Author draft merged after reviewing revision 3")
+    #expect(decodedOnDisk.savedBasis?["revision"]?.integer == 1)
+
+    // 2. Also verify a refresh already in flight when revision-4 confirmation starts rejects stale confirmation
+    //    once the refresh returns revision 5.
+    _ = try await gatedCLI.mutate(
+      Mutation(
+        .noteSet,
+        body: .object([
+          "scope": .string("company"),
+          "content": .string("Unreviewed concurrent revision 5 note"),
+          "reason": .string("Concurrent advance to 5 during refresh"),
+        ]),
+        revision: 4),
+      operationID: "advance_company_to_5_during_refresh")
+
+    await gatedCLI.armNextNoteQueryGate()
+    let inFlightRefresh = Task { await editor.refreshCurrentNote() }
+    await gatedCLI.waitUntilNoteQueryStarted()
+    #expect(editor.currentNoteRevision == 4)
+    #expect(editor.refreshingCurrentNote)
+    #expect(!editor.canPublish())
+
+    let confirmRev4DuringRefresh = Task {
+      await editor.reconcileWithCurrentNote(expectedRevision: 4)
+    }
+    await gatedCLI.releaseNoteQuery()
+    await inFlightRefresh.value
+    let staleRev4Accepted = await confirmRev4DuringRefresh.value
+    #expect(!staleRev4Accepted)
+    #expect(!editor.refreshingCurrentNote)
+    #expect(editor.needsNoteReconciliation)
+    #expect(!editor.canPublish())
+    #expect(editor.activeRequest.reviewedRevision == 1)
+    #expect(editor.currentNoteRevision == 5)
+    #expect(editor.currentNoteContent == "Unreviewed concurrent revision 5 note")
+    #expect(editor.draft.body == "Author draft merged after reviewing revision 3")
+    #expect(editor.failure?.contains("revision 5") == true)
+    #expect(!(await editor.publish()))
+
+    // 3. Reviewing and confirming the newly displayed revision 5 adopts basis 5 and publishes revision 6.
+    editor.draft.body = "Author draft reconciled after reviewing revision 5"
+    editor.draft.reason = "Reconciled with revision 5"
+    #expect(await editor.reconcileWithCurrentNote(expectedRevision: 5))
+    #expect(!editor.needsNoteReconciliation)
+    #expect(editor.currentNote == nil)
+    #expect(editor.activeRequest.reviewedRevision == 5)
+    #expect(editor.canPublish())
+    #expect(await editor.publish())
+
+    let rev6Note = try await gatedCLI.query(companyQuery).data
+    #expect(rev6Note["revision"]?.integer == 6)
+    #expect(rev6Note["content"]?.string == "Author draft reconciled after reviewing revision 5")
+    #expect(
+      try await session2.model.privateStore.draft(key: editor.draftKey, binding: binding) == nil)
+
+    editor.teardown()
+    await session2.close()
+  }
+
   private func makeFixtureNote(
     scope: String, targetID: String, revision: Int64, content: String
   ) -> JSONValue {
@@ -1046,6 +1210,92 @@ struct AdaptiveMobileTests {
     try FileManager.default.createDirectory(
       at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     return root
+  }
+}
+
+@MainActor
+private final class AutosaveGate {
+  private var entered = false
+  private var released = false
+  private var enteredWaiter: CheckedContinuation<Void, Never>?
+  private var releaseWaiter: CheckedContinuation<Void, Never>?
+
+  func waitAtGate() async {
+    entered = true
+    enteredWaiter?.resume()
+    enteredWaiter = nil
+    if !released {
+      await withCheckedContinuation { releaseWaiter = $0 }
+    }
+  }
+
+  func waitUntilEntered() async {
+    if entered { return }
+    await withCheckedContinuation { enteredWaiter = $0 }
+  }
+
+  func release() {
+    released = true
+    releaseWaiter?.resume()
+    releaseWaiter = nil
+  }
+}
+
+private actor GatedNoteRefreshCLI: AgentCLI {
+  private let base: PreviewFixtureNoteCLI
+  private var gateNextNoteQuery = false
+  private var queryStarted = false
+  private var startWaiter: CheckedContinuation<Void, Never>?
+  private var releaseWaiter: CheckedContinuation<Void, Never>?
+
+  init(directory: URL) {
+    self.base = PreviewFixtureNoteCLI(directory: directory)
+  }
+
+  func armNextNoteQueryGate() {
+    gateNextNoteQuery = true
+    queryStarted = false
+  }
+
+  func waitUntilNoteQueryStarted() async {
+    if queryStarted { return }
+    await withCheckedContinuation { startWaiter = $0 }
+  }
+
+  func releaseNoteQuery() {
+    releaseWaiter?.resume()
+    releaseWaiter = nil
+  }
+
+  func query(_ query: ReadQuery) async throws -> CLIResponse {
+    if query.kind == .note && gateNextNoteQuery {
+      gateNextNoteQuery = false
+      queryStarted = true
+      startWaiter?.resume()
+      startWaiter = nil
+      await withCheckedContinuation { releaseWaiter = $0 }
+    }
+    return try await base.query(query)
+  }
+
+  func mutate(_ mutation: Mutation, operationID: String) async throws -> CLIResponse {
+    try await base.mutate(mutation, operationID: operationID)
+  }
+
+  func observations() async -> AsyncThrowingStream<ObservationEvent, any Error> {
+    await base.observations()
+  }
+
+  func watch(since: String?) async -> AsyncThrowingStream<JSONValue, any Error> {
+    await base.watch(since: since)
+  }
+
+  func setSubscriptions(_ queries: [ReadQuery]) async throws {
+    try await base.setSubscriptions(queries)
+  }
+
+  func close() async {
+    await base.close()
   }
 }
 

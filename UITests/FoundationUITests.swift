@@ -571,19 +571,34 @@ final class FoundationUITests: XCTestCase {
 
     scrollToElement(reconcileButton, in: app, swipesDownFirst: true)
     XCTAssertEqual(reconcileButton.label, "Reconcile with revision 4")
+
+    // Advance note during reconciliation and refresh so the pinned button updates to revision 5.
+    projectNotes["project:\(fieldworkProjectID)"] = noteObject(
+      scope: "project", targetID: fieldworkProjectID, revision: 5,
+      content: "Fieldwork rev 5 refreshed edit")
+    try writeNotes(projectNotes)
+    let refreshButton = app.buttons["note-conflict-refresh"].firstMatch
+    scrollToElement(refreshButton, in: app, swipesDownFirst: true)
+    refreshButton.tap()
+    XCTAssertTrue(
+      reconcileButton.wait(for: \.label, toEqual: "Reconcile with revision 5", timeout: 5))
+    XCTAssertEqual(currentContent.label, "Fieldwork rev 5 refreshed edit")
+    XCTAssertFalse(publishButton.isEnabled)
+
+    scrollToElement(reconcileButton, in: app, swipesDownFirst: true)
     reconcileButton.tap()
     XCTAssertTrue(publishButton.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     publishButton.tap()
     XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
-    XCTAssertTrue(app.staticTexts["Revision 5"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Revision 6"].waitForExistence(timeout: 10))
 
     // 5. Verify unchanged-basis restore across relaunch without false conflict.
     app.buttons["Edit shared note"].firstMatch.tap()
     XCTAssertTrue(body.waitForExistence(timeout: 10))
     body.tap()
     body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
-    body.typeText("Unchanged rev 5 draft. ")
-    enterChangeReason("Continue rev 5 note", in: app)
+    body.typeText("Unchanged rev 6 draft. ")
+    enterChangeReason("Continue rev 6 note", in: app)
     editorCancel(in: app).tap()
     XCTAssertTrue(app.buttons["Keep draft and close"].waitForExistence(timeout: 5))
     app.buttons["Keep draft and close"].tap()
@@ -593,17 +608,17 @@ final class FoundationUITests: XCTestCase {
     app.launch()
     openSharedNotes(in: app)
     selectFieldworkProjectNote(in: app)
-    XCTAssertTrue(app.staticTexts["Revision 5"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Revision 6"].waitForExistence(timeout: 10))
     app.buttons["Edit shared note"].firstMatch.tap()
 
     XCTAssertTrue(body.waitForExistence(timeout: 10))
-    XCTAssertEqual(basisLabel.label, "Based on revision 5")
+    XCTAssertEqual(basisLabel.label, "Based on revision 6")
     XCTAssertFalse(conflictBanner.exists, "Unchanged basis restore must not trigger conflict.")
-    XCTAssertTrue((body.value as? String)?.contains("Unchanged rev 5 draft.") == true)
+    XCTAssertTrue((body.value as? String)?.contains("Unchanged rev 6 draft.") == true)
     XCTAssertTrue(publishButton.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     publishButton.tap()
     XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
-    XCTAssertTrue(app.staticTexts["Revision 6"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Revision 7"].waitForExistence(timeout: 10))
   }
 
   @MainActor
