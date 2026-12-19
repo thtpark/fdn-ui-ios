@@ -2,47 +2,36 @@
   import FoundationCore
   import FoundationMedia
   import SwiftUI
+  import UIKit
 
   struct PhoneEditor: View {
     let session: MobileSession
     let request: EditorRequest
     @Environment(\.dismiss) private var dismiss
-    @State private var draft: EditorDraft
-    @State private var original: EditorDraft
-    @State private var binding: IdentityBinding?
-    @State private var loaded = false
-    @State private var restored = false
-    @State private var saving = false
+    @State private var state: PhoneEditorState
     @State private var confirmCancel = false
     @State private var confirmClear = false
-    @State private var failure: String?
-    @State private var autosave: Task<Void, Never>?
     @State private var modelOptions: AuthenticatedModelOptions?
     @State private var modelComputer = ""
     @State private var modelOptionsFailure: String?
     @State private var modelUptime = ProcessInfo.processInfo.systemUptime
     private var model: AppModel { session.model }
-    private var dirty: Bool { draft != original || restored }
+    private var activeRequest: EditorRequest { state.activeRequest }
+    private var dirty: Bool { state.dirty }
+    private var modePermitsPublish: Bool {
+      state.modeAndIdentityPermitPublish(modelSelectionAllowed: modelSelectionAllowed)
+    }
     private var canPublish: Bool {
-      guard ![.message, .reply].contains(request.kind) || draft.recipient != model.actor?.id else {
-        return false
-      }
-      guard modelSelectionAllowed else { return false }
-      return session.manualAvailable
-        || (session.foreground && request.kind == .messageRead && model.messageReadAvailable)
-        || (session.foreground && [.signInRequest, .usageReset].contains(request.kind)
-          && model.founderAgentControlsAvailable)
-        || (session.foreground && model.connected && model.actor?.founder == true
-          && request.kind == .mode && draft.choice == "manual")
+      state.canPublish(modelSelectionAllowed: modelSelectionAllowed)
     }
     private var needsModelOptions: Bool {
-      [.preferences, .taskAssign, .taskProvider, .taskCreate].contains(request.kind)
+      [.preferences, .taskAssign, .taskProvider, .taskCreate].contains(activeRequest.kind)
     }
     private var modelTarget: String {
-      switch request.kind {
-      case .preferences: request.target.isEmpty ? model.actor?.id ?? "" : request.target
-      case .taskAssign: draft.assignee
-      case .taskProvider: request.basis?["assignee_id"]?.string ?? ""
+      switch activeRequest.kind {
+      case .preferences: activeRequest.target.isEmpty ? model.actor?.id ?? "" : activeRequest.target
+      case .taskAssign: state.draft.assignee
+      case .taskProvider: activeRequest.basis?["assignee_id"]?.string ?? ""
       default: ""
       }
     }
@@ -50,72 +39,99 @@
       modelOptions?.providers(on: modelComputer, uptime: modelUptime) ?? []
     }
     private var modelSelectionAllowed: Bool {
-      guard needsModelOptions, !draft.provider.isEmpty else { return true }
+      guard needsModelOptions, !state.draft.provider.isEmpty else { return true }
       guard let modelOptions, modelOptions.agentID == modelTarget else { return false }
       return
         (try? modelOptions.binding(
-          for: modelComputer, provider: draft.provider, model: draft.model, uptime: modelUptime))
+          for: modelComputer, provider: state.draft.provider, model: state.draft.model,
+          uptime: modelUptime))
         != nil
     }
 
     init(session: MobileSession, request: EditorRequest) {
       self.session = session
       self.request = request
-      let value = EditorDraft(request: request, actorID: session.model.actor?.id ?? "")
-      _draft = State(initialValue: value)
-      _original = State(initialValue: value)
+      _state = State(initialValue: PhoneEditorState(session: session, request: request))
     }
 
     var body: some View {
+      @Bindable var state = state
       NavigationStack {
         Form {
-          if let failure { Section { PhoneError(text: failure) } }
-          if !canPublish {
+          if let failure = state.failure {
+            Section { PhoneError(text: failure).accessibilityIdentifier("editor-error") }
+          }
+          if state.hasUnresolvedDraft {
+            Section {
+              PhoneError(
+                text:
+                  "This draft has an unresolved dispatched action. Publishing a replacement is locked until the original proposal is reconciled in Diagnostics."
+              )
+            }
+          }
+          if activeRequest.kind == .note && state.needsNoteReconciliation {
+            noteReconciliationSection
+          }
+          if !modePermitsPublish {
             Section {
               Text(
                 "Publishing is locked. Your draft is retained until authoritative mode and identity permit this action."
               ).foregroundStyle(.secondary)
             }
           }
-          if let revision = request.reviewedRevision {
+          if let revision = activeRequest.reviewedRevision {
             Section {
               Text("Based on revision \(revision)").font(.footnote)
+                .accessibilityIdentifier("editor-basis-revision")
+            }
+          } else if activeRequest.kind == .note && state.needsNoteReconciliation {
+            Section {
+              Text("Original draft revision unknown").font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("editor-basis-revision")
             }
           }
           fields
           if [
             .message, .reply, .taskCreate, .taskEdit, .comment, .commentEdit, .worklog,
             .publicationCreate, .publicationEdit,
-          ].contains(request.kind) {
+          ].contains(activeRequest.kind) {
             Section {
               AttachmentPicker(
-                model: model, teamOnly: ![.message, .reply].contains(request.kind),
+                model: model, teamOnly: ![.message, .reply].contains(activeRequest.kind),
                 selection: Binding(
-                  get: { draft.attachmentIDs ?? [] }, set: { draft.attachmentIDs = $0 }),
-                markdown: [.taskCreate, .taskEdit].contains(request.kind)
-                  ? $draft.description : $draft.body)
+                  get: { state.draft.attachmentIDs ?? [] },
+                  set: { state.draft.attachmentIDs = $0 }),
+                markdown: [.taskCreate, .taskEdit].contains(activeRequest.kind)
+                  ? $state.draft.description : $state.draft.body)
             }
           }
           if needsReason {
             Section("Change reason") {
-              TextEditor(text: $draft.reason).frame(minHeight: 90).accessibilityLabel(
-                "Change reason")
+              TextEditor(text: $state.draft.reason).frame(minHeight: 90)
+                .accessibilityLabel("Change reason")
+                .accessibilityIdentifier("editor-change-reason")
             }
           }
-          if request.kind == .taskEdit {
+          if activeRequest.kind == .taskEdit {
             Section {
               Text(
                 "Specification edits invalidate prior approval; priority and importance updates preserve readiness."
               ).font(.footnote).foregroundStyle(.secondary)
             }
           }
-        }.disabled(!loaded || saving)
-          .navigationTitle(request.kind.title).navigationBarTitleDisplayMode(.inline)
+        }.disabled(!state.loaded || state.saving)
+          .scrollDismissesKeyboard(.interactively)
+          .navigationTitle(activeRequest.kind.title).navigationBarTitleDisplayMode(.inline)
           .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
-              Button("Cancel", action: cancel).disabled(saving)
+              Button("Cancel", action: cancel).disabled(state.saving)
                 .accessibilityIdentifier("editor-keyboard-cancel")
               Spacer()
+              Button("Done") {
+                UIApplication.shared.sendAction(
+                  #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+              }
+              .accessibilityIdentifier("editor-keyboard-done")
             }
             if #available(iOS 27, *) {
               ToolbarItem(placement: .cancellationAction) { cancelButton }
@@ -127,17 +143,21 @@
             }
           }
       }
-      .interactiveDismissDisabled(dirty || saving || !loaded)
+      .interactiveDismissDisabled(dirty || state.saving || !state.loaded)
       .alert("Unpublished changes", isPresented: $confirmCancel) {
-        Button("Discard changes", role: .destructive) { Task { await discard() } }
-        Button("Keep draft and close") { Task { await keepAndClose() } }
+        Button("Discard changes", role: .destructive) {
+          Task { if await state.discard() { dismiss() } }
+        }
+        Button("Keep draft and close") {
+          Task { if await state.keepAndClose() { dismiss() } }
+        }
         Button("Keep editing", role: .cancel) { confirmCancel = false }
       } message: {
         Text("Discard removes only the text draft, never an unresolved dispatched proposal.")
       }
       .alert("Clear shared notes?", isPresented: $confirmClear) {
         Button("Clear notes", role: .destructive) {
-          draft.body = ""
+          state.draft.body = ""
           Task { await publish() }
         }
         Button("Keep editing", role: .cancel) { confirmClear = false }
@@ -145,39 +165,108 @@
       } message: {
         Text("Publishes an empty document at the reviewed revision.")
       }
-      .task { await restore() }
-      .onChange(of: draft) { _, _ in
-        guard loaded else { return }
-        autosave?.cancel()
-        autosave = Task {
-          do {
-            try await Task.sleep(for: .milliseconds(300))
-            try await persist()
-          } catch is CancellationError {
-          } catch { failure = error.localizedDescription }
-        }
+      .task {
+        await state.restore()
+        model.setEditorCancellation { cancel() }
+      }
+      .onChange(of: state.draft) { _, _ in
+        state.scheduleAutosave()
       }
       .onDisappear {
-        autosave?.cancel()
-        model.setDraftFlusher(nil)
-        model.setEditorCancellation(nil)
+        state.teardown()
+      }
+    }
+
+    @ViewBuilder private var noteReconciliationSection: some View {
+      Section("Reconcile note changes") {
+        VStack(alignment: .leading, spacing: 8) {
+          Label(
+            state.hasUnknownNoteBasis
+              ? "Saved draft has an unknown original revision"
+              : "Saved draft is from revision \(state.savedNoteBasisRevision.map(String.init) ?? "?"), current note is revision \(state.currentNoteRevision.map(String.init) ?? "?")",
+            systemImage: "exclamationmark.triangle.fill"
+          )
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(.orange)
+          .accessibilityIdentifier("note-conflict-banner")
+
+          Text(
+            "Publishing is blocked so newer edits are not overwritten. Compare the current note with your draft below, update your draft as needed, then confirm reconciliation."
+          )
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .contain)
+
+        if let current = state.currentNote {
+          VStack(alignment: .leading, spacing: 6) {
+            Text("Current note (revision \(current["revision"]?.display ?? "?"))")
+              .font(.caption.weight(.semibold))
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("note-conflict-current-header")
+            Text(
+              (current["content"]?.string).map { $0.isEmpty ? "Empty note" : $0 }
+                ?? "Content not supplied"
+            )
+            .font(.callout)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("note-conflict-current-content")
+          }
+          .padding(.vertical, 4)
+          .accessibilityElement(children: .contain)
+        } else {
+          Text("Current note could not be loaded yet. Refresh while connected before reconciling.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+
+        if let savedRev = state.savedNoteBasisRevision,
+          let basisText = state.savedNoteBasisContent
+        {
+          DisclosureGroup("Original draft basis (revision \(savedRev))") {
+            Text(basisText.isEmpty ? "Empty note" : basisText)
+              .font(.callout)
+              .textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .accessibilityIdentifier("note-conflict-basis-content")
+          }
+          .font(.footnote)
+          .accessibilityIdentifier("note-conflict-basis-disclosure")
+        }
+
+        Button("Refresh current note") {
+          Task { await state.refreshCurrentNote() }
+        }
+        .disabled(!model.connected || state.saving)
+        .accessibilityIdentifier("note-conflict-refresh")
+
+        Button(
+          state.currentNoteRevision.map { "Reconcile with revision \($0)" }
+            ?? "Reconcile with current note"
+        ) {
+          Task { _ = await state.reconcileWithCurrentNote() }
+        }
+        .disabled(state.currentNoteRevision == nil || state.hasUnresolvedDraft || state.saving)
+        .accessibilityIdentifier("note-reconcile-confirm")
       }
     }
 
     private var cancelButton: some View {
-      Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).disabled(saving)
+      Button("Cancel", action: cancel).keyboardShortcut(.cancelAction).disabled(state.saving)
         .accessibilityIdentifier("editor-cancel")
     }
 
     private var publishButton: some View {
-      Button(saving ? "Sending..." : request.kind.submitTitle) {
-        if request.kind == .note && draft.body.isEmpty {
+      Button(state.saving ? "Sending..." : activeRequest.kind.submitTitle) {
+        if activeRequest.kind == .note && state.draft.body.isEmpty {
           confirmClear = true
         } else {
           Task { await publish() }
         }
       }
-      .disabled(!loaded || saving || !canPublish).accessibilityIdentifier("editor-publish")
+      .disabled(!state.loaded || state.saving || !canPublish)
+      .accessibilityIdentifier("editor-publish")
     }
 
     private var needsReason: Bool {
@@ -187,39 +276,40 @@
         .taskWithdraw, .taskArchive, .note, .projectEdit, .mode, .preferences, .signInRequest,
         .usageReset,
         .publicationEdit,
-      ].contains(request.kind)
+      ].contains(activeRequest.kind)
     }
 
     @ViewBuilder private var fields: some View {
-      switch request.kind {
+      @Bindable var state = state
+      switch activeRequest.kind {
       case .message, .reply, .modelRequest:
         Section("Private message") {
-          Picker("Recipient", selection: $draft.recipient) {
+          Picker("Recipient", selection: $state.draft.recipient) {
             Text("Choose").tag("")
             ForEach(model.messageRecipients, id: \.id) {
               Text($0["name"]?.string ?? "Agent").tag($0.id ?? "")
             }
-          }.disabled(request.kind == .reply || request.kind == .modelRequest)
-          if request.kind != .modelRequest && draft.recipient == model.actor?.id {
+          }.disabled(activeRequest.kind == .reply || activeRequest.kind == .modelRequest)
+          if activeRequest.kind != .modelRequest && state.draft.recipient == model.actor?.id {
             Text("Messages to yourself are not allowed. Choose another recipient.")
               .foregroundStyle(.red)
           }
-          TextEditor(text: $draft.body).frame(minHeight: 220).accessibilityLabel("Message")
+          TextEditor(text: $state.draft.body).frame(minHeight: 220).accessibilityLabel("Message")
             .accessibilityIdentifier("editor-body")
-          Toggle("Urgent", isOn: $draft.urgent)
-          Toggle("Request a response", isOn: $draft.responseRequested)
-          if let recipient = model.agents.first(where: { $0.id == draft.recipient }) {
+          Toggle("Urgent", isOn: $state.draft.urgent)
+          Toggle("Request a response", isOn: $state.draft.responseRequested)
+          if let recipient = model.agents.first(where: { $0.id == state.draft.recipient }) {
             LabeledContent("Recipient mode", value: recipient["mode"]?.string ?? "Unknown")
               .font(.footnote)
           }
-          Text("\(draft.body.utf8.count) / 32,768 UTF-8 bytes").font(.caption)
+          Text("\(state.draft.body.utf8.count) / 32,768 UTF-8 bytes").font(.caption)
             .foregroundStyle(.secondary)
         }
       case .taskCreate, .taskEdit:
         Section("Task details") {
-          TextField("Title", text: $draft.title)
-          if request.kind == .taskCreate {
-            Picker("Project", selection: $draft.project) {
+          TextField("Title", text: $state.draft.title)
+          if activeRequest.kind == .taskCreate {
+            Picker("Project", selection: $state.draft.project) {
               Text("Choose").tag("")
               ForEach(model.projects, id: \.id) {
                 Text($0["name"]?.string ?? "Project").tag($0.id ?? "")
@@ -227,23 +317,24 @@
             }
           }
           Text("Instructions").font(.headline)
-          TextEditor(text: $draft.description).frame(minHeight: 160).accessibilityLabel(
+          TextEditor(text: $state.draft.description).frame(minHeight: 160).accessibilityLabel(
             "Instructions")
           Text("Acceptance criteria").font(.headline)
-          TextEditor(text: $draft.criteria).frame(minHeight: 140)
+          TextEditor(text: $state.draft.criteria).frame(minHeight: 140)
             .accessibilityLabel("Acceptance criteria")
-          Stepper("Priority: \(draft.priority)", value: $draft.priority, in: 1...4)
-          Stepper("Importance: \(draft.importance)", value: $draft.importance, in: 1...3)
-          if request.kind == .taskCreate {
+          Stepper("Priority: \(state.draft.priority)", value: $state.draft.priority, in: 1...4)
+          Stepper(
+            "Importance: \(state.draft.importance)", value: $state.draft.importance, in: 1...3)
+          if activeRequest.kind == .taskCreate {
             TextField(
               "Related task ID (optional)",
               text: Binding(
-                get: { draft.relatedTaskID ?? "" },
-                set: { draft.relatedTaskID = $0.isEmpty ? nil : $0 }))
-            Toggle("Repetitive parent", isOn: $draft.repetitive)
-            if draft.repetitive {
-              Toggle("Configure schedule now", isOn: $draft.configureRecurrence)
-              if draft.configureRecurrence {
+                get: { state.draft.relatedTaskID ?? "" },
+                set: { state.draft.relatedTaskID = $0.isEmpty ? nil : $0 }))
+            Toggle("Repetitive parent", isOn: $state.draft.repetitive)
+            if state.draft.repetitive {
+              Toggle("Configure schedule now", isOn: $state.draft.configureRecurrence)
+              if state.draft.configureRecurrence {
                 mobileRecurrenceControls
               }
             }
@@ -252,27 +343,30 @@
         }
       case .comment, .commentEdit, .worklog, .note:
         Section(
-          request.kind == .worklog ? "Worklog" : request.kind == .note ? "Content" : "Comment"
+          activeRequest.kind == .worklog
+            ? "Worklog" : activeRequest.kind == .note ? "Content" : "Comment"
         ) {
-          if request.kind == .note {
+          if activeRequest.kind == .note {
             Text("Shared with the team").font(.footnote).foregroundStyle(.secondary)
             Button("Clear notes", role: .destructive) { confirmClear = true }
               .disabled(!canPublish).accessibilityIdentifier("clear-shared-notes")
           }
-          TextEditor(text: $draft.body).frame(minHeight: 300).accessibilityLabel(
-            request.kind == .worklog ? "Worklog" : request.kind == .note ? "Content" : "Comment"
+          TextEditor(text: $state.draft.body).frame(minHeight: 300).accessibilityLabel(
+            activeRequest.kind == .worklog
+              ? "Worklog" : activeRequest.kind == .note ? "Content" : "Comment"
           ).accessibilityIdentifier("editor-body")
-          if request.kind == .note {
+          if activeRequest.kind == .note {
             Text(
-              "\(draft.body.utf8.count) / 65,536 UTF-8 bytes. Empty content clears the document."
+              "\(state.draft.body.utf8.count) / 65,536 UTF-8 bytes. Empty content clears the document."
             )
             .font(.caption).foregroundStyle(.secondary)
             Text("New AI calls use these notes; running calls keep their original context.")
               .font(.footnote)
           } else {
-            Text("\(draft.body.utf8.count) UTF-8 bytes").font(.caption).foregroundStyle(.secondary)
+            Text("\(state.draft.body.utf8.count) UTF-8 bytes").font(.caption)
+              .foregroundStyle(.secondary)
           }
-          if request.kind == .comment {
+          if activeRequest.kind == .comment {
             Text(
               "Mentions: @{Name} or @{AGENT_ID}."
             ).font(.footnote)
@@ -280,12 +374,13 @@
         }
       case .publicationCreate, .publicationEdit:
         Section("Shared with the team") {
-          TextField("Title", text: $draft.title)
-          if request.kind == .publicationCreate {
+          TextField("Title", text: $state.draft.title)
+          if activeRequest.kind == .publicationCreate {
             Picker(
               "Kind",
               selection: Binding(
-                get: { draft.publicationKind ?? "diary" }, set: { draft.publicationKind = $0 })
+                get: { state.draft.publicationKind ?? "diary" },
+                set: { state.draft.publicationKind = $0 })
             ) {
               ForEach(["diary", "skill", "idea"], id: \.self) {
                 Text($0.capitalized).tag($0)
@@ -294,23 +389,25 @@
             Picker(
               "Scope (team-readable)",
               selection: Binding(
-                get: { draft.publicationScope ?? "company" },
+                get: { state.draft.publicationScope ?? "company" },
                 set: {
-                  draft.publicationScope = $0
-                  draft.publicationTarget = ""
+                  state.draft.publicationScope = $0
+                  state.draft.publicationTarget = ""
                 })
             ) {
               ForEach(["company", "project", "agent"], id: \.self) { Text($0.capitalized).tag($0) }
             }
-            if draft.publicationScope != "company" {
+            if state.draft.publicationScope != "company" {
               Picker(
                 "Scope target",
                 selection: Binding(
-                  get: { draft.publicationTarget ?? "" }, set: { draft.publicationTarget = $0 })
+                  get: { state.draft.publicationTarget ?? "" },
+                  set: { state.draft.publicationTarget = $0 })
               ) {
                 Text("Choose").tag("")
                 ForEach(
-                  draft.publicationScope == "project" ? model.projects : model.agents, id: \.id
+                  state.draft.publicationScope == "project" ? model.projects : model.agents,
+                  id: \.id
                 ) {
                   Text($0["name"]?.string ?? "Target").tag($0.id ?? "")
                 }
@@ -318,39 +415,40 @@
             }
           }
           Text("Content").font(.headline)
-          TextEditor(text: $draft.body).frame(minHeight: 250).accessibilityLabel("Content")
+          TextEditor(text: $state.draft.body).frame(minHeight: 250).accessibilityLabel("Content")
             .accessibilityIdentifier("editor-body")
-          if draft.publicationScope == "project",
-            request.kind == .publicationCreate
-              || request.basis?["created_by"]?.string == model.actor?.id
+          if state.draft.publicationScope == "project",
+            activeRequest.kind == .publicationCreate
+              || activeRequest.basis?["created_by"]?.string == model.actor?.id
           {
             Toggle(
               "Allow this project's current delegates to edit/archive",
               isOn: Binding(
-                get: { draft.allowProjectEdits ?? false }, set: { draft.allowProjectEdits = $0 }))
+                get: { state.draft.allowProjectEdits ?? false },
+                set: { state.draft.allowProjectEdits = $0 }))
           }
-          if request.kind == .publicationEdit {
-            Toggle("Archived (versions remain shared)", isOn: $draft.archived)
+          if activeRequest.kind == .publicationEdit {
+            Toggle("Archived (versions remain shared)", isOn: $state.draft.archived)
           }
           Text("All versions remain team-readable.").font(.footnote)
-          if draft.publicationKind == "skill" {
+          if state.draft.publicationKind == "skill" {
             Text("Skills are not installed automatically.").font(.footnote)
           }
         }
       case .projectCreate, .projectEdit:
         Section("Project") {
-          TextField("Name", text: $draft.title)
+          TextField("Name", text: $state.draft.title)
           Text("Description").font(.headline)
-          TextEditor(text: $draft.description).frame(minHeight: 220).accessibilityLabel(
+          TextEditor(text: $state.draft.description).frame(minHeight: 220).accessibilityLabel(
             "Description")
         }
       case .taskAssign:
         Section("Assignee") {
-          Picker("Agent", selection: $draft.assignee) {
+          Picker("Agent", selection: $state.draft.assignee) {
             Text("Unassigned").tag("")
             ForEach(model.agents, id: \.id) { Text($0["name"]?.string ?? "Agent").tag($0.id ?? "") }
           }
-          if let warning = model.assigneeAvailabilityWarning(for: draft.assignee) {
+          if let warning = model.assigneeAvailabilityWarning(for: state.draft.assignee) {
             Label(warning, systemImage: "exclamationmark.triangle.fill")
               .font(.footnote)
               .foregroundStyle(.orange)
@@ -362,24 +460,27 @@
         Section("Preferred provider & model") { providerFields }
       case .preferences:
         Section("Agent defaults") {
-          Text("Defaults for \(model.name(for: request.target))").font(.headline)
+          Text("Defaults for \(model.name(for: activeRequest.target))").font(.headline)
           providerFields
           Text("Founder defaults apply to new sessions, not running work.")
             .font(.footnote).foregroundStyle(.secondary)
         }
       case .taskStatus:
         Section("Ordinary status") {
-          Picker("Status", selection: $draft.choice) {
+          Picker("Status", selection: $state.draft.choice) {
             ForEach(
-              EditorDraft.ordinaryStatuses(from: request.basis?["status"]?.string ?? ""), id: \.self
+              EditorDraft.ordinaryStatuses(from: activeRequest.basis?["status"]?.string ?? ""),
+              id: \.self
             ) { Text($0).tag($0) }
           }
         }
       case .taskVerify:
         Section("Review result") {
-          LabeledContent("Specification", value: request.basis?["spec_generation"]?.display ?? "?")
-          LabeledContent("Result", value: request.basis?["result_generation"]?.display ?? "?")
-          Picker("Decision", selection: $draft.choice) {
+          LabeledContent(
+            "Specification", value: activeRequest.basis?["spec_generation"]?.display ?? "?")
+          LabeledContent(
+            "Result", value: activeRequest.basis?["result_generation"]?.display ?? "?")
+          Picker("Decision", selection: $state.draft.choice) {
             Text("Accept").tag("accept")
             Text("Rework").tag("rework")
           }
@@ -389,9 +490,10 @@
         }
       case .taskApprove:
         Section("Specification") {
-          LabeledContent("Generation", value: request.basis?["spec_generation"]?.display ?? "?")
+          LabeledContent(
+            "Generation", value: activeRequest.basis?["spec_generation"]?.display ?? "?")
           if let warning = model.assigneeAvailabilityWarning(
-            for: request.basis?["assignee_id"]?.string)
+            for: activeRequest.basis?["assignee_id"]?.string)
           {
             Label(warning, systemImage: "exclamationmark.triangle.fill")
               .font(.footnote)
@@ -410,7 +512,7 @@
         Section { Text("Marks this message read without marking it handled.") }
       case .mode:
         Section("Agent-wide mode") {
-          Picker("Mode", selection: $draft.choice) {
+          Picker("Mode", selection: $state.draft.choice) {
             Text("Manual").tag("manual")
             Text("AI").tag("ai")
           }
@@ -420,53 +522,53 @@
         }
       case .messageReceipt, .mention:
         Section("Disposition") {
-          Picker("State", selection: $draft.choice) {
+          Picker("State", selection: $state.draft.choice) {
             Text("Handled").tag("handled")
             Text("Deferred").tag("deferred")
           }
         }
       case .requestReport:
         Section("Actual request state") {
-          Picker("State", selection: $draft.choice) {
+          Picker("State", selection: $state.draft.choice) {
             ForEach(
               ["deferred", "blocked", "accepted", "completed", "failed", "refused"], id: \.self
             ) { Text($0).tag($0) }
           }
           Text("Update").font(.headline)
-          TextEditor(text: $draft.body).frame(minHeight: 120).accessibilityLabel("Update")
+          TextEditor(text: $state.draft.body).frame(minHeight: 120).accessibilityLabel("Update")
         }
       case .status:
         Section("Public status") {
-          TextField("One-line status", text: $draft.body)
-          Text("\(draft.body.unicodeScalars.count) / 160 characters").font(.caption)
+          TextField("One-line status", text: $state.draft.body)
+          Text("\(state.draft.body.unicodeScalars.count) / 160 characters").font(.caption)
             .foregroundStyle(.secondary)
         }
       case .knowledge:
         Section("Private to this iPhone") {
-          TextField("Name", text: $draft.name)
-          Picker("Kind", selection: $draft.knowledgeKind) {
+          TextField("Name", text: $state.draft.name)
+          Picker("Kind", selection: $state.draft.knowledgeKind) {
             Text("Memory").tag("memory")
             Text("Skill").tag("skill")
             Text("Knowledge").tag("knowledge")
           }
           Text("Content").font(.headline)
-          TextEditor(text: $draft.body).frame(minHeight: 250).accessibilityLabel("Content")
-          Toggle("Include in prompt context", isOn: $draft.selected)
-          Toggle("Archived", isOn: $draft.archived)
+          TextEditor(text: $state.draft.body).frame(minHeight: 250).accessibilityLabel("Content")
+          Toggle("Include in prompt context", isOn: $state.draft.selected)
+          Toggle("Archived", isOn: $state.draft.archived)
         }
       case .signInRequest:
         Section("Sign-in handoff") {
-          Text("Target: \(model.name(for: request.target))").font(.headline)
+          Text("Target: \(model.name(for: activeRequest.target))").font(.headline)
           Text(
             "Issues a 15-minute protected sign-in handoff notice in Inbox, even if this provider is already signed in (for example to switch accounts or configure a GEMINI_API_KEY)."
           )
           .font(.footnote).foregroundStyle(.secondary)
-          Picker("Provider", selection: $draft.provider) {
+          Picker("Provider", selection: $state.draft.provider) {
             Text("Codex").tag("codex")
             Text("Copilot").tag("copilot")
             Text("Antigravity CLI").tag("antigravity")
           }
-          Picker("Project scope", selection: $draft.project) {
+          Picker("Project scope", selection: $state.draft.project) {
             Text("No project (Founder bootstrap)").tag("")
             ForEach(model.projects.compactMap(\.id), id: \.self) { id in
               Text(model.name(for: id)).tag(id)
@@ -475,7 +577,7 @@
         }
       case .usageReset:
         Section("Reset credit usage counter") {
-          Text("Target: \(model.name(for: request.target))").font(.headline)
+          Text("Target: \(model.name(for: activeRequest.target))").font(.headline)
           Text(
             "Resets this agent's displayed active credit and token counter to 0. Historical invocation usage records remain preserved for Founder date-range queries."
           )
@@ -494,11 +596,13 @@
           DatePicker(
             "Effective from",
             selection: Binding(
-              get: { Date(timeIntervalSince1970: TimeInterval(draft.reconcileEffectiveFromAt)) },
-              set: { draft.reconcileEffectiveFromAt = Int64($0.timeIntervalSince1970) }),
+              get: {
+                Date(timeIntervalSince1970: TimeInterval(state.draft.reconcileEffectiveFromAt))
+              },
+              set: { state.draft.reconcileEffectiveFromAt = Int64($0.timeIntervalSince1970) }),
             displayedComponents: [.date, .hourAndMinute])
           TextField(
-            "Skip period keys (comma separated)", text: $draft.reconcileSkipPeriodKeys)
+            "Skip period keys (comma separated)", text: $state.draft.reconcileSkipPeriodKeys)
           Text(
             "Clears post-restore reconcile_required after confirming whether prior periods ran externally."
           ).font(.footnote).foregroundStyle(.secondary)
@@ -513,38 +617,46 @@
     }
 
     @ViewBuilder private var mobileRecurrenceControls: some View {
-      Picker("Cadence", selection: $draft.recurrenceCadence) {
+      @Bindable var state = state
+      Picker("Cadence", selection: $state.draft.recurrenceCadence) {
         ForEach(["hourly", "daily", "weekly", "monthly"], id: \.self) {
           Text($0.capitalized).tag($0)
         }
       }
-      Stepper("Every \(draft.recurrenceInterval)", value: $draft.recurrenceInterval, in: 1...366)
-      TextField("IANA timezone (e.g. UTC)", text: $draft.recurrenceTimezone)
+      Stepper(
+        "Every \(state.draft.recurrenceInterval)", value: $state.draft.recurrenceInterval,
+        in: 1...366)
+      TextField("IANA timezone (e.g. UTC)", text: $state.draft.recurrenceTimezone)
         .textInputAutocapitalization(.never).autocorrectionDisabled()
-      if draft.recurrenceCadence != "hourly" {
-        Stepper("Hour: \(draft.recurrenceHour)", value: $draft.recurrenceHour, in: 0...23)
-      }
-      Stepper("Minute: \(draft.recurrenceMinute)", value: $draft.recurrenceMinute, in: 0...59)
-      if draft.recurrenceCadence == "monthly" {
+      if state.draft.recurrenceCadence != "hourly" {
         Stepper(
-          "Day of month: \(draft.recurrenceMonthDay)", value: $draft.recurrenceMonthDay, in: 1...31)
+          "Hour: \(state.draft.recurrenceHour)", value: $state.draft.recurrenceHour, in: 0...23)
       }
-      Picker("Missed periods", selection: $draft.recurrenceMissedPolicy) {
+      Stepper(
+        "Minute: \(state.draft.recurrenceMinute)", value: $state.draft.recurrenceMinute, in: 0...59)
+      if state.draft.recurrenceCadence == "monthly" {
+        Stepper(
+          "Day of month: \(state.draft.recurrenceMonthDay)", value: $state.draft.recurrenceMonthDay,
+          in: 1...31)
+      }
+      Picker("Missed periods", selection: $state.draft.recurrenceMissedPolicy) {
         Text("Skip missed").tag("skip")
         Text("Bounded catch-up").tag("catch-up")
       }
-      if draft.recurrenceMissedPolicy == "catch-up" {
+      if state.draft.recurrenceMissedPolicy == "catch-up" {
         Stepper(
-          "Max catch-up: \(draft.recurrenceMaxCatchUp)", value: $draft.recurrenceMaxCatchUp,
+          "Max catch-up: \(state.draft.recurrenceMaxCatchUp)",
+          value: $state.draft.recurrenceMaxCatchUp,
           in: 1...32)
       }
-      Toggle("Inherit readiness approval", isOn: $draft.recurrenceInheritReadiness)
-      Toggle("Require prior child terminal", isOn: $draft.recurrenceRequirePriorTerminal)
-      Toggle("Pause schedule", isOn: $draft.recurrencePaused)
+      Toggle("Inherit readiness approval", isOn: $state.draft.recurrenceInheritReadiness)
+      Toggle("Require prior child terminal", isOn: $state.draft.recurrenceRequirePriorTerminal)
+      Toggle("Pause schedule", isOn: $state.draft.recurrencePaused)
     }
 
     private var providerFields: some View {
-      Group {
+      @Bindable var state = state
+      return Group {
         if let options = modelOptions, options.computers.count > 1 {
           Picker("Agent computer", selection: $modelComputer) {
             Text("Choose computer").tag("")
@@ -553,21 +665,24 @@
         }
         Picker(
           "Preferred provider",
-          selection: Binding(get: { draft.provider }, set: { draft.selectProvider($0) })
+          selection: Binding(
+            get: { state.draft.provider }, set: { state.draft.selectProvider($0) })
         ) {
-          Text(request.kind == .preferences ? "Worker local defaults" : "Inherit agent defaults")
-            .tag("")
+          Text(
+            activeRequest.kind == .preferences ? "Worker local defaults" : "Inherit agent defaults"
+          )
+          .tag("")
           ForEach(modelProviders) { Text($0.name).tag($0.id) }
         }
         .accessibilityIdentifier("authenticated-provider-picker")
-        Picker("Preferred model", selection: $draft.model) {
+        Picker("Preferred model", selection: $state.draft.model) {
           Text("Let this provider choose").tag("")
           ForEach(
-            modelProviders.first(where: { $0.id == draft.provider })?.models ?? [], id: \.self
+            modelProviders.first(where: { $0.id == state.draft.provider })?.models ?? [], id: \.self
           ) {
             Text($0).tag($0)
           }
-        }.disabled(!modelProviders.contains(where: { $0.id == draft.provider }))
+        }.disabled(!modelProviders.contains(where: { $0.id == state.draft.provider }))
           .accessibilityIdentifier("authenticated-model-picker")
         if modelTarget.isEmpty {
           Text("Assign the task first to choose authenticated models on its actual computer.")
@@ -617,86 +732,31 @@
       }
     }
 
-    private func restore() async {
-      binding = model.binding
-      do {
-        if let binding,
-          let saved = try await model.privateStore.draft(key: request.draftKey, binding: binding)
-        {
-          guard !Task.isCancelled else { return }
-          draft = try JSONDecoder().decode(EditorDraft.self, from: saved.encoded())
-          restored = true
-        }
-        guard !Task.isCancelled else { return }
-        if request.kind == .signInRequest && model.connected && model.projects.isEmpty {
-          await model.load(ReadQuery(.projects))
-        }
-        guard !Task.isCancelled else { return }
-        loaded = true
-        model.setDraftFlusher { try await persist() }
-        model.setEditorCancellation { cancel() }
-      } catch { failure = error.localizedDescription }
-    }
-
-    private func persist() async throws {
-      guard loaded, let binding else { return }
-      let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(draft))
-      try await model.privateStore.saveDraft(value, key: request.draftKey, binding: binding)
-    }
-
-    private func joinAutosave() async {
-      let pending = autosave
-      autosave = nil
-      pending?.cancel()
-      await pending?.value
-    }
     private func cancel() {
       if dirty {
         confirmCancel = true
       } else {
         Task {
-          await joinAutosave()
+          await state.joinAutosave()
           dismiss()
         }
       }
     }
-    private func discard() async {
-      await joinAutosave()
-      do {
-        if loaded, let binding {
-          try await model.privateStore.deleteDraft(key: request.draftKey, binding: binding)
-        }
-        dismiss()
-      } catch { failure = error.localizedDescription }
-    }
-    private func keepAndClose() async {
-      await joinAutosave()
-      do {
-        try await persist()
-        dismiss()
-      } catch { failure = error.localizedDescription }
-    }
     private func publish() async {
-      saving = true
-      defer { saving = false }
-      await joinAutosave()
-      do {
-        if needsModelOptions, !draft.provider.isEmpty {
+      let succeeded = await state.publish {
+        if needsModelOptions, !state.draft.provider.isEmpty {
           guard let modelOptions else {
             throw CLIFailure.invalid("Read current authenticated model options before publishing.")
           }
-          draft.catalogBinding = try modelOptions.binding(
-            for: modelComputer, provider: draft.provider, model: draft.model)
+          state.draft.catalogBinding = try modelOptions.binding(
+            for: modelComputer, provider: state.draft.provider, model: state.draft.model)
         } else {
-          draft.catalogBinding = nil
+          state.draft.catalogBinding = nil
         }
-        let mutation = try draft.mutation(for: request)
-        _ = try await model.perform(mutation, draftKey: request.draftKey)
-        if let binding {
-          try await model.privateStore.deleteDraft(key: request.draftKey, binding: binding)
-        }
+      }
+      if succeeded {
         dismiss()
-      } catch { failure = error.localizedDescription }
+      }
     }
   }
 #endif

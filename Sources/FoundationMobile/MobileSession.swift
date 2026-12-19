@@ -68,8 +68,16 @@ public final class MobileSession {
       }
     }
     let mockMode = preview || screenshots
+    let previewFixtureDirectory: URL? = {
+      guard preview, !screenshots, root == nil,
+        let raw = ProcessInfo.processInfo.environment["FDN_PREVIEW_FIXTURE_DIR"],
+        !raw.isEmpty
+      else { return nil }
+      return URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath()
+    }()
     let location =
       root
+      ?? previewFixtureDirectory?.appendingPathComponent("AppRoot", isDirectory: true)
       ?? (mockMode
         ? FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
           .appendingPathComponent(
@@ -94,7 +102,10 @@ public final class MobileSession {
       configuration: location.appendingPathComponent("Runtime/config.json").path)
     store = PrivateStore(root: location.appendingPathComponent("Drafts", isDirectory: true))
     let resolvedClient: (any AgentCLI)? =
-      client ?? (screenshots ? AppStoreDemoCLI() : nil)
+      client
+      ?? (screenshots
+        ? AppStoreDemoCLI()
+        : previewFixtureDirectory.map { PreviewFixtureNoteCLI(directory: $0) })
     let resolvedChatClient: (any ChatModelClient)?
     if let chatModelClient {
       resolvedChatClient = chatModelClient

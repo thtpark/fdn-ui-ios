@@ -654,6 +654,392 @@ struct AdaptiveMobileTests {
     #expect(recorder.lastFullBodyText.contains("\"cache_control\":{\"type\":\"ephemeral\"}"))
   }
 
+  @Test
+  func
+    noteDraftPreservesBasisAcrossConflictAndRelaunchPublishesAgainstThreeAndRejectsInterveningEdit()
+    async throws
+  {
+    let fixtureRoot = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+    let appRoot = fixtureRoot.appendingPathComponent("AppRoot", isDirectory: true)
+    let noteCLI = PreviewFixtureNoteCLI(directory: fixtureRoot)
+    try writeFixtureNotes(
+      [
+        "company:": makeFixtureNote(
+          scope: "company", targetID: "", revision: 1, content: "Revision 1 baseline note"),
+        "project:\(PreviewIDs.project)": makeFixtureNote(
+          scope: "project", targetID: PreviewIDs.project, revision: 1,
+          content: "Project revision 1 baseline"),
+      ],
+      in: fixtureRoot)
+
+    // 1. Open revision 1 note, save a revision 1 draft, advance server to 2, and trigger conflict.
+    let session1 = MobileSession(preview: true, root: appRoot, client: noteCLI)
+    await session1.activate()
+    let companyQuery = ReadQuery(.note, scope: "company")
+    await session1.model.load(companyQuery)
+    let rev1Note = try #require(session1.model.resource(companyQuery).value)
+    #expect(rev1Note["revision"]?.integer == 1)
+
+    let editor1 = PhoneEditorState(
+      session: session1,
+      request: EditorRequest(.note, target: "note_company", basis: rev1Note))
+    await editor1.restore()
+    #expect(editor1.loaded)
+    #expect(!editor1.restored)
+    #expect(!editor1.needsNoteReconciliation)
+    #expect(editor1.savedNoteBasisRevision == 1)
+    #expect(editor1.canPublish())
+
+    editor1.draft.body = "Author draft saved from revision 1"
+    editor1.draft.reason = "Drafted on revision 1"
+    try await editor1.persist()
+
+    _ = try await noteCLI.mutate(
+      Mutation(
+        .noteSet,
+        body: .object([
+          "scope": .string("company"),
+          "content": .string("Concurrent revision 2 note"),
+          "reason": .string("External advance to 2"),
+        ]),
+        revision: 1),
+      operationID: "advance_company_to_2")
+
+    let conflictOn2 = await editor1.publish()
+    #expect(!conflictOn2)
+    #expect(editor1.needsNoteReconciliation)
+    #expect(!editor1.canPublish())
+    #expect(editor1.failure?.contains("revision changed") == true)
+    #expect(editor1.savedNoteBasisRevision == 1)
+    #expect(editor1.savedNoteBasisContent == "Revision 1 baseline note")
+    #expect(editor1.currentNoteRevision == 2)
+    #expect(editor1.currentNoteContent == "Concurrent revision 2 note")
+    #expect(editor1.draft.body == "Author draft saved from revision 1")
+
+    // 2. Advance note to 3, tear down & relaunch a fresh MobileSession, and reopen editor on rev 3.
+    _ = try await noteCLI.mutate(
+      Mutation(
+        .noteSet,
+        body: .object([
+          "scope": .string("company"),
+          "content": .string("Concurrent revision 3 note"),
+          "reason": .string("External advance to 3"),
+        ]),
+        revision: 2),
+      operationID: "advance_company_to_3")
+
+    editor1.teardown()
+    await session1.close()
+
+    let session2 = MobileSession(preview: true, root: appRoot, client: noteCLI)
+    await session2.activate()
+    await session2.model.load(companyQuery)
+    let rev3Note = try #require(session2.model.resource(companyQuery).value)
+    #expect(rev3Note["revision"]?.integer == 3)
+
+    let editor2 = PhoneEditorState(
+      session: session2,
+      request: EditorRequest(.note, target: "note_company", basis: rev3Note))
+    await editor2.restore()
+
+    // Verify both texts are preserved and silent overwrite onto revision 3 is blocked.
+    #expect(editor2.loaded)
+    #expect(editor2.restored)
+    #expect(editor2.needsNoteReconciliation)
+    #expect(!editor2.hasUnknownNoteBasis)
+    #expect(!editor2.canPublish())
+    #expect(editor2.activeRequest.reviewedRevision == 1)
+    #expect(editor2.savedNoteBasisRevision == 1)
+    #expect(editor2.savedNoteBasisContent == "Revision 1 baseline note")
+    #expect(editor2.currentNoteRevision == 3)
+    #expect(editor2.currentNoteContent == "Concurrent revision 3 note")
+    #expect(editor2.draft.body == "Author draft saved from revision 1")
+
+    let blockedBeforeReconcile = await editor2.publish()
+    #expect(!blockedBeforeReconcile)
+    let unchangedRev3 = try await noteCLI.query(companyQuery).data
+    #expect(unchangedRev3["revision"]?.integer == 3)
+    #expect(unchangedRev3["content"]?.string == "Concurrent revision 3 note")
+
+    // 3. Explicitly reconcile changes and publish against revision 3.
+    editor2.draft.body = "Concurrent revision 3 note\n\nAuthor draft saved from revision 1"
+    editor2.draft.reason = "Reconciled revision 1 draft with revision 3"
+    let reconciledWith3 = await editor2.reconcileWithCurrentNote()
+    #expect(reconciledWith3)
+    #expect(!editor2.needsNoteReconciliation)
+    #expect(editor2.currentNote == nil)
+    #expect(editor2.activeRequest.reviewedRevision == 3)
+    #expect(editor2.canPublish())
+
+    let publishedAgainst3 = await editor2.publish()
+    #expect(publishedAgainst3)
+    let rev4Note = try await noteCLI.query(companyQuery).data
+    #expect(rev4Note["revision"]?.integer == 4)
+    #expect(
+      rev4Note["content"]?.string
+        == "Concurrent revision 3 note\n\nAuthor draft saved from revision 1")
+    let binding2 = try #require(session2.model.binding)
+    #expect(
+      try await session2.model.privateStore.draft(key: editor2.draftKey, binding: binding2) == nil)
+    editor2.teardown()
+
+    // 4. Verify rejecting another intervening edit after explicit reconciliation onto revision 3.
+    let projectQuery = ReadQuery(.note, id: PreviewIDs.project, scope: "project")
+    await session2.model.load(projectQuery)
+    let projRev1 = try #require(session2.model.resource(projectQuery).value)
+    let projEditor1 = PhoneEditorState(
+      session: session2,
+      request: EditorRequest(.note, target: "note_\(PreviewIDs.project)", basis: projRev1))
+    await projEditor1.restore()
+    projEditor1.draft.body = "Project draft from rev 1"
+    projEditor1.draft.reason = "Project note draft"
+    _ = try await noteCLI.mutate(
+      Mutation(
+        .noteSet,
+        body: .object([
+          "scope": .string("project"),
+          "target_id": .string(PreviewIDs.project),
+          "content": .string("Project rev 2"),
+          "reason": .string("Advance project to 2"),
+        ]),
+        revision: 1),
+      operationID: "advance_project_to_2")
+    #expect(!(await projEditor1.publish()))
+    #expect(projEditor1.needsNoteReconciliation)
+    _ = try await noteCLI.mutate(
+      Mutation(
+        .noteSet,
+        body: .object([
+          "scope": .string("project"),
+          "target_id": .string(PreviewIDs.project),
+          "content": .string("Project rev 3"),
+          "reason": .string("Advance project to 3"),
+        ]),
+        revision: 2),
+      operationID: "advance_project_to_3")
+    projEditor1.teardown()
+    await session2.close()
+
+    let session3 = MobileSession(preview: true, root: appRoot, client: noteCLI)
+    await session3.activate()
+    await session3.model.load(projectQuery)
+    let projRev3 = try #require(session3.model.resource(projectQuery).value)
+    let projEditor2 = PhoneEditorState(
+      session: session3,
+      request: EditorRequest(.note, target: "note_\(PreviewIDs.project)", basis: projRev3))
+    await projEditor2.restore()
+    #expect(projEditor2.needsNoteReconciliation)
+    #expect(projEditor2.currentNoteRevision == 3)
+    projEditor2.draft.body = "Project reconciled against 3"
+    projEditor2.draft.reason = "Reconcile with 3"
+    #expect(await projEditor2.reconcileWithCurrentNote())
+    #expect(projEditor2.activeRequest.reviewedRevision == 3)
+    #expect(projEditor2.canPublish())
+
+    // Intervening edit advances server note from 3 to 4 before publish executes.
+    _ = try await noteCLI.mutate(
+      Mutation(
+        .noteSet,
+        body: .object([
+          "scope": .string("project"),
+          "target_id": .string(PreviewIDs.project),
+          "content": .string("Project intervening rev 4"),
+          "reason": .string("Intervening edit after reconcile"),
+        ]),
+        revision: 3),
+      operationID: "intervening_project_to_4")
+
+    let rejectedIntervening = await projEditor2.publish()
+    #expect(!rejectedIntervening)
+    #expect(projEditor2.needsNoteReconciliation)
+    #expect(!projEditor2.canPublish())
+    #expect(projEditor2.savedNoteBasisRevision == 3)
+    #expect(projEditor2.currentNoteRevision == 4)
+    #expect(projEditor2.currentNoteContent == "Project intervening rev 4")
+    #expect(projEditor2.draft.body == "Project reconciled against 3")
+    #expect(
+      (try await noteCLI.query(projectQuery).data)["content"]?.string == "Project intervening rev 4"
+    )
+
+    projEditor2.draft.body = "Project intervening rev 4 + reconciled draft"
+    #expect(await projEditor2.reconcileWithCurrentNote())
+    #expect(await projEditor2.publish())
+    #expect((try await noteCLI.query(projectQuery).data)["revision"]?.integer == 5)
+
+    projEditor2.teardown()
+    await session3.close()
+  }
+
+  @Test
+  func unknownBasisNoteDraftsPreserveBothTextsAndBlockSilentOverwriteUntilReconciled() async throws
+  {
+    let fixtureRoot = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+    let appRoot = fixtureRoot.appendingPathComponent("AppRoot", isDirectory: true)
+    let noteCLI = PreviewFixtureNoteCLI(directory: fixtureRoot)
+    try writeFixtureNotes(
+      [
+        "company:": makeFixtureNote(
+          scope: "company", targetID: "", revision: 3, content: "Server company note at revision 3")
+      ],
+      in: fixtureRoot)
+
+    let session1 = MobileSession(preview: true, root: appRoot, client: noteCLI)
+    await session1.activate()
+    let binding = try #require(session1.model.binding)
+    let companyQuery = ReadQuery(.note, scope: "company")
+    await session1.model.load(companyQuery)
+    let rev3Note = try #require(session1.model.resource(companyQuery).value)
+    let request = EditorRequest(.note, target: "note_company", basis: rev3Note)
+
+    // Pre-populate a legacy unpinned EditorDraft (no request/basis envelope) in PrivateStore.
+    var legacyDraft = EditorDraft(request: request, actorID: session1.model.actor?.id ?? "")
+    legacyDraft.body = "Legacy draft with unknown basis revision"
+    legacyDraft.reason = "Legacy offline edit"
+    let legacyJSON = try JSONDecoder().decode(
+      JSONValue.self, from: JSONEncoder().encode(legacyDraft))
+    try await session1.model.privateStore.saveDraft(
+      legacyJSON, key: request.draftKey, binding: binding)
+
+    let editor = PhoneEditorState(session: session1, request: request)
+    await editor.restore()
+    #expect(editor.loaded)
+    #expect(editor.restored)
+    #expect(editor.needsNoteReconciliation)
+    #expect(editor.hasUnknownNoteBasis)
+    #expect(editor.savedNoteBasisRevision == nil)
+    #expect(editor.activeRequest.reviewedRevision == nil)
+    #expect(editor.currentNoteRevision == 3)
+    #expect(editor.currentNoteContent == "Server company note at revision 3")
+    #expect(editor.draft.body == "Legacy draft with unknown basis revision")
+    #expect(!editor.canPublish())
+    #expect(!(await editor.publish()))
+
+    // Keeping and closing before reconciliation preserves the unknown-basis fence across relaunch.
+    #expect(await editor.keepAndClose())
+    editor.teardown()
+    await session1.close()
+
+    let session2 = MobileSession(preview: true, root: appRoot, client: noteCLI)
+    await session2.activate()
+    await session2.model.load(companyQuery)
+    let reopened = PhoneEditorState(session: session2, request: request)
+    await reopened.restore()
+    #expect(reopened.needsNoteReconciliation)
+    #expect(reopened.hasUnknownNoteBasis)
+    #expect(reopened.savedNoteBasisRevision == nil)
+    #expect(reopened.currentNoteRevision == 3)
+    #expect(reopened.draft.body == "Legacy draft with unknown basis revision")
+    #expect(!reopened.canPublish())
+
+    // Also verify opening a nil-basis note EditorRequest directly blocks silent overwrite.
+    let nilBasisEditor = PhoneEditorState(
+      session: session2, request: EditorRequest(.note, target: "note_company", basis: nil))
+    await nilBasisEditor.restore()
+    #expect(nilBasisEditor.needsNoteReconciliation)
+    #expect(nilBasisEditor.hasUnknownNoteBasis)
+    #expect(nilBasisEditor.currentNoteRevision == 3)
+    #expect(!nilBasisEditor.canPublish())
+    nilBasisEditor.teardown()
+
+    // Explicit reconciliation adopts revision 3 and permits publishing.
+    reopened.draft.body = "Server company note at revision 3\n\nReconciled legacy draft"
+    #expect(await reopened.reconcileWithCurrentNote())
+    #expect(!reopened.needsNoteReconciliation)
+    #expect(!reopened.hasUnknownNoteBasis)
+    #expect(reopened.activeRequest.reviewedRevision == 3)
+    #expect(reopened.canPublish())
+    #expect(await reopened.publish())
+    #expect((try await noteCLI.query(companyQuery).data)["revision"]?.integer == 4)
+
+    reopened.teardown()
+    await session2.close()
+  }
+
+  @Test
+  func unchangedBasisNoteDraftRestoresCleanlyAndPublishesWithoutFalseConflict() async throws {
+    let fixtureRoot = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+    let appRoot = fixtureRoot.appendingPathComponent("AppRoot", isDirectory: true)
+    let noteCLI = PreviewFixtureNoteCLI(directory: fixtureRoot)
+    try writeFixtureNotes(
+      [
+        "company:": makeFixtureNote(
+          scope: "company", targetID: "", revision: 3, content: "Stable revision 3 note")
+      ],
+      in: fixtureRoot)
+
+    let session1 = MobileSession(preview: true, root: appRoot, client: noteCLI)
+    await session1.activate()
+    let companyQuery = ReadQuery(.note, scope: "company")
+    await session1.model.load(companyQuery)
+    let rev3Note = try #require(session1.model.resource(companyQuery).value)
+
+    let editor1 = PhoneEditorState(
+      session: session1,
+      request: EditorRequest(.note, target: "note_company", basis: rev3Note))
+    await editor1.restore()
+    editor1.draft.body = "Stable revision 3 note with local additions"
+    editor1.draft.reason = "Continue editing unchanged revision 3"
+    #expect(await editor1.keepAndClose())
+    editor1.teardown()
+    await session1.close()
+
+    // Relaunch without advancing the server note revision.
+    let session2 = MobileSession(preview: true, root: appRoot, client: noteCLI)
+    await session2.activate()
+    await session2.model.load(companyQuery)
+    let reloadedRev3 = try #require(session2.model.resource(companyQuery).value)
+    let editor2 = PhoneEditorState(
+      session: session2,
+      request: EditorRequest(.note, target: "note_company", basis: reloadedRev3))
+    await editor2.restore()
+
+    #expect(editor2.loaded)
+    #expect(editor2.restored)
+    #expect(!editor2.needsNoteReconciliation)
+    #expect(!editor2.hasUnknownNoteBasis)
+    #expect(editor2.currentNote == nil)
+    #expect(editor2.savedNoteBasisRevision == 3)
+    #expect(editor2.activeRequest.reviewedRevision == 3)
+    #expect(editor2.draft.body == "Stable revision 3 note with local additions")
+    #expect(editor2.draft.reason == "Continue editing unchanged revision 3")
+    #expect(editor2.canPublish())
+    #expect(await editor2.publish())
+
+    let rev4 = try await noteCLI.query(companyQuery).data
+    #expect(rev4["revision"]?.integer == 4)
+    #expect(rev4["content"]?.string == "Stable revision 3 note with local additions")
+    let binding2 = try #require(session2.model.binding)
+    #expect(
+      try await session2.model.privateStore.draft(key: editor2.draftKey, binding: binding2) == nil)
+
+    editor2.teardown()
+    await session2.close()
+  }
+
+  private func makeFixtureNote(
+    scope: String, targetID: String, revision: Int64, content: String
+  ) -> JSONValue {
+    .object([
+      "id": .string(scope == "company" ? "note_company" : "note_\(targetID)"),
+      "scope": .string(scope),
+      "target_id": .string(targetID),
+      "revision": .integer(revision),
+      "content": .string(content),
+      "updated_by": .string(PreviewIDs.mira),
+      "updated_at": .integer(1_797_690_000 + revision),
+    ])
+  }
+
+  private func writeFixtureNotes(_ notes: [String: JSONValue], in directory: URL) throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let data = try encoder.encode(notes)
+    try data.write(to: directory.appendingPathComponent("notes.json"), options: .atomic)
+  }
+
   private func fixtureDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(
       "FoundationAdaptiveTests-\(UUID().uuidString)")

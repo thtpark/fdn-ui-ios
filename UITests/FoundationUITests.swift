@@ -301,6 +301,312 @@ final class FoundationUITests: XCTestCase {
   }
 
   @MainActor
+  func testRestoredNoteDraftConflictReconciliationRelaunchUnknownBasisAndUnchangedRestore() throws {
+    let fixtureDir = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+      .appendingPathComponent("fdn-note-draft-ui-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: fixtureDir, withIntermediateDirectories: false,
+      attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: fixtureDir) }
+
+    let fieldworkProjectID = "project_44444444444444444444444444444444"
+
+    func noteObject(scope: String, targetID: String, revision: Int, content: String)
+      -> [String: Any]
+    {
+      [
+        "id": scope == "company" ? "note_company" : "note_\(targetID)",
+        "scope": scope,
+        "target_id": targetID,
+        "revision": revision,
+        "content": content,
+        "updated_by": "agent_22222222222222222222222222222222",
+        "updated_at": 1_797_690_000 + revision,
+      ]
+    }
+
+    func writeNotes(_ notes: [String: [String: Any]]) throws {
+      let data = try JSONSerialization.data(
+        withJSONObject: notes, options: [.prettyPrinted, .sortedKeys])
+      try data.write(to: fixtureDir.appendingPathComponent("notes.json"), options: .atomic)
+    }
+
+    func readNotes() throws -> [String: [String: Any]] {
+      let data = try Data(contentsOf: fixtureDir.appendingPathComponent("notes.json"))
+      return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: [String: Any]])
+    }
+
+    func openSharedNotes(in app: XCUIApplication) {
+      XCTAssertTrue(
+        app.descendants(matching: .any)["preview-banner"].firstMatch.waitForExistence(timeout: 15))
+      let libraryTab = app.tabBars.buttons["Library"].firstMatch
+      if libraryTab.waitForExistence(timeout: 5), libraryTab.isHittable {
+        libraryTab.tap()
+      } else {
+        selectTab("Library", in: app)
+      }
+      let notesLink = app.descendants(matching: .any)["more-open-notes"].firstMatch
+      XCTAssertTrue(notesLink.waitForExistence(timeout: 10))
+      notesLink.tap()
+      XCTAssertTrue(app.navigationBars["Notes"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func selectFieldworkProjectNote(in app: XCUIApplication) {
+      app.segmentedControls.buttons["Project"].firstMatch.tap()
+      let identifiedPicker = app.descendants(matching: .any)["notes-target-picker"].firstMatch
+      let fallbackPicker = app.buttons.matching(
+        NSPredicate(format: "label CONTAINS 'Target' OR label CONTAINS 'Choose'")
+      ).firstMatch
+      let picker = identifiedPicker.waitForExistence(timeout: 5) ? identifiedPicker : fallbackPicker
+      if picker.exists && !picker.label.contains("Fieldwork") {
+        picker.tap()
+        tapMenuChoice("Fieldwork", in: app)
+      }
+    }
+
+    func dismissKeyboardIfPresent(in app: XCUIApplication) {
+      let done = app.buttons["editor-keyboard-done"].firstMatch
+      if done.exists && done.isHittable {
+        done.tap()
+      }
+    }
+
+    func scrollToElement(
+      _ element: XCUIElement, in app: XCUIApplication, swipesDownFirst: Bool = false
+    ) {
+      dismissKeyboardIfPresent(in: app)
+      if element.exists && element.isHittable { return }
+      let container = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
+      if swipesDownFirst {
+        for _ in 0..<5 where !element.exists || !element.isHittable { container.swipeDown() }
+      }
+      for _ in 0..<5 where !element.exists || !element.isHittable { container.swipeUp() }
+      if !element.isHittable {
+        for _ in 0..<5 where !element.exists || !element.isHittable { container.swipeDown() }
+      }
+    }
+
+    func enterChangeReason(_ text: String, in app: XCUIApplication) {
+      dismissKeyboardIfPresent(in: app)
+      let reason = app.textViews["editor-change-reason"].firstMatch
+      scrollToElement(reason, in: app)
+      XCTAssertTrue(reason.waitForExistence(timeout: 5))
+      if ((reason.value as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        reason.tap()
+        reason.typeText(text)
+        dismissKeyboardIfPresent(in: app)
+      }
+      XCTAssertFalse(
+        ((reason.value as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    try writeNotes([
+      "company:": noteObject(
+        scope: "company", targetID: "", revision: 1, content: "Company rev 1 baseline"),
+      "project:\(fieldworkProjectID)": noteObject(
+        scope: "project", targetID: fieldworkProjectID, revision: 3,
+        content: "Fieldwork rev 3 server note"),
+    ])
+
+    let app = XCUIApplication()
+    app.launchArguments = ["--preview"]
+    app.launchEnvironment["FDN_PREVIEW_FIXTURE_DIR"] = fixtureDir.path
+
+    // 1. Open revision 1 note, save a revision 1 draft, advance note to 2, and trigger a conflict.
+    app.launch()
+    defer { app.terminate() }
+    openSharedNotes(in: app)
+    XCTAssertTrue(app.staticTexts["Revision 1"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Company rev 1 baseline"].exists)
+
+    app.buttons["Edit shared note"].firstMatch.tap()
+    let basisLabel = app.descendants(matching: .any)["editor-basis-revision"].firstMatch
+    XCTAssertTrue(basisLabel.waitForExistence(timeout: 10))
+    XCTAssertEqual(basisLabel.label, "Based on revision 1")
+
+    let body = app.textViews["editor-body"].firstMatch
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    body.tap()
+    body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    body.typeText("Author rev 1 draft. ")
+    enterChangeReason("Update company note from rev 1", in: app)
+    let publishButton = app.descendants(matching: .any)["editor-publish"].firstMatch
+    XCTAssertTrue(publishButton.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+
+    var notesState = try readNotes()
+    notesState["company:"] = noteObject(
+      scope: "company", targetID: "", revision: 2, content: "Company rev 2 concurrent edit")
+    try writeNotes(notesState)
+
+    publishButton.tap()
+
+    let conflictBanner = app.descendants(matching: .any)["note-conflict-banner"].firstMatch
+    scrollToElement(conflictBanner, in: app, swipesDownFirst: true)
+    XCTAssertTrue(conflictBanner.waitForExistence(timeout: 10))
+    XCTAssertTrue(
+      conflictBanner.label.contains("Saved draft is from revision 1, current note is revision 2"),
+      conflictBanner.label)
+    let currentContent = app.descendants(matching: .any)["note-conflict-current-content"].firstMatch
+    scrollToElement(currentContent, in: app, swipesDownFirst: true)
+    XCTAssertTrue(currentContent.waitForExistence(timeout: 5))
+    XCTAssertEqual(currentContent.label, "Company rev 2 concurrent edit")
+    XCTAssertFalse(publishButton.isEnabled, "Silent overwrite must be blocked on conflict.")
+    capture("Note conflict at revision 2", app: app)
+    scrollToElement(body, in: app)
+    XCTAssertTrue((body.value as? String)?.contains("Author rev 1 draft.") == true)
+
+    // 2. Advance note to 3, relaunch app, reopen editor, verify both texts preserved & publish blocked.
+    notesState["company:"] = noteObject(
+      scope: "company", targetID: "", revision: 3, content: "Company rev 3 concurrent edit")
+    try writeNotes(notesState)
+
+    app.terminate()
+    app.launch()
+    openSharedNotes(in: app)
+    XCTAssertTrue(app.staticTexts["Revision 3"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Company rev 3 concurrent edit"].exists)
+
+    app.buttons["Edit shared note"].firstMatch.tap()
+    XCTAssertTrue(conflictBanner.waitForExistence(timeout: 10))
+    XCTAssertTrue(
+      conflictBanner.label.contains("Saved draft is from revision 1, current note is revision 3"),
+      conflictBanner.label)
+    XCTAssertEqual(currentContent.label, "Company rev 3 concurrent edit")
+    XCTAssertFalse(
+      publishButton.isEnabled, "Restored rev 1 draft must not silently overwrite rev 3.")
+    capture("Reopened rev 1 draft against rev 3 after relaunch", app: app)
+    scrollToElement(body, in: app)
+    XCTAssertTrue((body.value as? String)?.contains("Author rev 1 draft.") == true)
+
+    // 3. Explicitly reconcile changes against revision 3 and publish against 3.
+    body.tap()
+    body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    body.typeText("Merged with rev 3. ")
+    dismissKeyboardIfPresent(in: app)
+
+    let reconcileButton = app.buttons["note-reconcile-confirm"].firstMatch
+    scrollToElement(reconcileButton, in: app, swipesDownFirst: true)
+    XCTAssertTrue(reconcileButton.waitForExistence(timeout: 5))
+    XCTAssertEqual(reconcileButton.label, "Reconcile with revision 3")
+    reconcileButton.tap()
+
+    XCTAssertTrue(conflictBanner.wait(for: \.exists, toEqual: false, timeout: 5))
+    XCTAssertEqual(basisLabel.label, "Based on revision 3")
+    XCTAssertTrue(publishButton.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    publishButton.tap()
+
+    XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
+    XCTAssertTrue(app.staticTexts["Revision 4"].waitForExistence(timeout: 10))
+    let updatedCompany = try XCTUnwrap(try readNotes()["company:"])
+    XCTAssertEqual(updatedCompany["revision"] as? Int, 4)
+    let publishedCompanyContent = try XCTUnwrap(updatedCompany["content"] as? String)
+    XCTAssertTrue(publishedCompanyContent.contains("Merged with rev 3."))
+    XCTAssertTrue(publishedCompanyContent.contains("Author rev 1 draft."))
+
+    // 4. Unknown-basis draft + rejecting another intervening edit after reconciling against 3.
+    selectFieldworkProjectNote(in: app)
+    XCTAssertTrue(app.staticTexts["Revision 3"].waitForExistence(timeout: 10))
+    app.buttons["Edit shared note"].firstMatch.tap()
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    body.tap()
+    body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    body.typeText("Legacy unknown basis draft. ")
+    enterChangeReason("Update project note", in: app)
+    editorCancel(in: app).tap()
+    XCTAssertTrue(app.buttons["Keep draft and close"].waitForExistence(timeout: 5))
+    app.buttons["Keep draft and close"].tap()
+    XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
+
+    // Convert saved PrivateStore file into a pre-fix legacy EditorDraft without request/basis.
+    app.terminate()
+    let draftsDir = fixtureDir.appendingPathComponent("AppRoot/Drafts", isDirectory: true)
+    let draftFiles = try FileManager.default.contentsOfDirectory(
+      at: draftsDir, includingPropertiesForKeys: nil
+    ).filter { $0.lastPathComponent.hasPrefix("draft_") && $0.pathExtension == "json" }
+    XCTAssertEqual(draftFiles.count, 1)
+    let draftFile = draftFiles[0]
+    let savedEnvelope = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: draftFile)) as? [String: Any])
+    let rawFields = try XCTUnwrap(savedEnvelope["fields"] as? [String: Any])
+    let legacyData = try JSONSerialization.data(withJSONObject: rawFields, options: [.sortedKeys])
+    try legacyData.write(to: draftFile)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: draftFile.path)
+
+    app.launch()
+    openSharedNotes(in: app)
+    selectFieldworkProjectNote(in: app)
+    XCTAssertTrue(app.staticTexts["Revision 3"].waitForExistence(timeout: 10))
+    app.buttons["Edit shared note"].firstMatch.tap()
+
+    XCTAssertTrue(conflictBanner.waitForExistence(timeout: 10))
+    XCTAssertEqual(conflictBanner.label, "Saved draft has an unknown original revision")
+    XCTAssertEqual(currentContent.label, "Fieldwork rev 3 server note")
+    XCTAssertFalse(publishButton.isEnabled, "Unknown-basis draft must block silent overwrite.")
+    capture("Unknown-basis note draft blocked on reopen", app: app)
+    scrollToElement(body, in: app)
+    XCTAssertTrue((body.value as? String)?.contains("Legacy unknown basis draft.") == true)
+
+    scrollToElement(reconcileButton, in: app, swipesDownFirst: true)
+    XCTAssertEqual(reconcileButton.label, "Reconcile with revision 3")
+    reconcileButton.tap()
+    XCTAssertTrue(conflictBanner.wait(for: \.exists, toEqual: false, timeout: 5))
+    XCTAssertTrue(publishButton.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+
+    // Intervening edit advances Fieldwork note from 3 to 4 right before publish!
+    var projectNotes = try readNotes()
+    projectNotes["project:\(fieldworkProjectID)"] = noteObject(
+      scope: "project", targetID: fieldworkProjectID, revision: 4,
+      content: "Fieldwork rev 4 intervening edit")
+    try writeNotes(projectNotes)
+
+    publishButton.tap()
+    scrollToElement(conflictBanner, in: app, swipesDownFirst: true)
+    XCTAssertTrue(conflictBanner.waitForExistence(timeout: 10))
+    XCTAssertTrue(
+      conflictBanner.label.contains("Saved draft is from revision 3, current note is revision 4"),
+      conflictBanner.label)
+    XCTAssertEqual(currentContent.label, "Fieldwork rev 4 intervening edit")
+    XCTAssertFalse(
+      publishButton.isEnabled, "Intervening edit after reconciliation must be rejected.")
+
+    scrollToElement(reconcileButton, in: app, swipesDownFirst: true)
+    XCTAssertEqual(reconcileButton.label, "Reconcile with revision 4")
+    reconcileButton.tap()
+    XCTAssertTrue(publishButton.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    publishButton.tap()
+    XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
+    XCTAssertTrue(app.staticTexts["Revision 5"].waitForExistence(timeout: 10))
+
+    // 5. Verify unchanged-basis restore across relaunch without false conflict.
+    app.buttons["Edit shared note"].firstMatch.tap()
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    body.tap()
+    body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+    body.typeText("Unchanged rev 5 draft. ")
+    enterChangeReason("Continue rev 5 note", in: app)
+    editorCancel(in: app).tap()
+    XCTAssertTrue(app.buttons["Keep draft and close"].waitForExistence(timeout: 5))
+    app.buttons["Keep draft and close"].tap()
+    XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
+
+    app.terminate()
+    app.launch()
+    openSharedNotes(in: app)
+    selectFieldworkProjectNote(in: app)
+    XCTAssertTrue(app.staticTexts["Revision 5"].waitForExistence(timeout: 10))
+    app.buttons["Edit shared note"].firstMatch.tap()
+
+    XCTAssertTrue(body.waitForExistence(timeout: 10))
+    XCTAssertEqual(basisLabel.label, "Based on revision 5")
+    XCTAssertFalse(conflictBanner.exists, "Unchanged basis restore must not trigger conflict.")
+    XCTAssertTrue((body.value as? String)?.contains("Unchanged rev 5 draft.") == true)
+    XCTAssertTrue(publishButton.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    publishButton.tap()
+    XCTAssertTrue(body.wait(for: \.exists, toEqual: false, timeout: 10))
+    XCTAssertTrue(app.staticTexts["Revision 6"].waitForExistence(timeout: 10))
+  }
+
+  @MainActor
   private func capture(_ name: String, app: XCUIApplication) {
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = name
