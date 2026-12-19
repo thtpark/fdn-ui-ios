@@ -2,6 +2,7 @@
   import FoundationCore
   import FoundationMedia
   import SwiftUI
+  import UIKit
 
   struct PhoneEditor: View {
     let session: MobileSession
@@ -21,8 +22,12 @@
     @State private var modelComputer = ""
     @State private var modelOptionsFailure: String?
     @State private var modelUptime = ProcessInfo.processInfo.systemUptime
+    @ScaledMetric(relativeTo: .subheadline) private var weekdayMinWidth: CGFloat = 72
     private var model: AppModel { session.model }
     private var dirty: Bool { draft != original || restored }
+    private var recurrenceWeekdayError: String? {
+      draft.recurrenceWeekdayValidationMessage(for: request.kind)
+    }
     private var canPublish: Bool {
       guard ![.message, .reply].contains(request.kind) || draft.recipient != model.actor?.id else {
         return false
@@ -99,7 +104,8 @@
           if needsReason {
             Section("Change reason") {
               TextEditor(text: $draft.reason).frame(minHeight: 90).accessibilityLabel(
-                "Change reason")
+                "Change reason"
+              ).accessibilityIdentifier("editor-change-reason")
             }
           }
           if request.kind == .taskEdit {
@@ -171,13 +177,15 @@
 
     private var publishButton: some View {
       Button(saving ? "Sending..." : request.kind.submitTitle) {
+        resignKeyboard()
         if request.kind == .note && draft.body.isEmpty {
           confirmClear = true
         } else {
           Task { await publish() }
         }
       }
-      .disabled(!loaded || saving || !canPublish).accessibilityIdentifier("editor-publish")
+      .disabled(!loaded || saving || !canPublish || recurrenceWeekdayError != nil)
+      .accessibilityIdentifier("editor-publish")
     }
 
     private var needsReason: Bool {
@@ -218,6 +226,7 @@
       case .taskCreate, .taskEdit:
         Section("Task details") {
           TextField("Title", text: $draft.title)
+            .accessibilityIdentifier("editor-task-title")
           if request.kind == .taskCreate {
             Picker("Project", selection: $draft.project) {
               Text("Choose").tag("")
@@ -225,13 +234,16 @@
                 Text($0["name"]?.string ?? "Project").tag($0.id ?? "")
               }
             }
+            .accessibilityIdentifier("editor-task-project")
           }
           Text("Instructions").font(.headline)
           TextEditor(text: $draft.description).frame(minHeight: 160).accessibilityLabel(
-            "Instructions")
+            "Instructions"
+          ).accessibilityIdentifier("editor-task-instructions")
           Text("Acceptance criteria").font(.headline)
           TextEditor(text: $draft.criteria).frame(minHeight: 140)
             .accessibilityLabel("Acceptance criteria")
+            .accessibilityIdentifier("editor-task-criteria")
           Stepper("Priority: \(draft.priority)", value: $draft.priority, in: 1...4)
           Stepper("Importance: \(draft.importance)", value: $draft.importance, in: 1...3)
           if request.kind == .taskCreate {
@@ -241,8 +253,10 @@
                 get: { draft.relatedTaskID ?? "" },
                 set: { draft.relatedTaskID = $0.isEmpty ? nil : $0 }))
             Toggle("Repetitive parent", isOn: $draft.repetitive)
+              .accessibilityIdentifier("editor-repetitive-toggle")
             if draft.repetitive {
               Toggle("Configure schedule now", isOn: $draft.configureRecurrence)
+                .accessibilityIdentifier("editor-configure-recurrence-toggle")
               if draft.configureRecurrence {
                 mobileRecurrenceControls
               }
@@ -518,6 +532,7 @@
           Text($0.capitalized).tag($0)
         }
       }
+      .accessibilityIdentifier("editor-recurrence-cadence")
       Stepper("Every \(draft.recurrenceInterval)", value: $draft.recurrenceInterval, in: 1...366)
       TextField("IANA timezone (e.g. UTC)", text: $draft.recurrenceTimezone)
         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -525,7 +540,9 @@
         Stepper("Hour: \(draft.recurrenceHour)", value: $draft.recurrenceHour, in: 0...23)
       }
       Stepper("Minute: \(draft.recurrenceMinute)", value: $draft.recurrenceMinute, in: 0...59)
-      if draft.recurrenceCadence == "monthly" {
+      if draft.recurrenceCadence == "weekly" {
+        weeklyWeekdayControls
+      } else if draft.recurrenceCadence == "monthly" {
         Stepper(
           "Day of month: \(draft.recurrenceMonthDay)", value: $draft.recurrenceMonthDay, in: 1...31)
       }
@@ -541,6 +558,68 @@
       Toggle("Inherit readiness approval", isOn: $draft.recurrenceInheritReadiness)
       Toggle("Require prior child terminal", isOn: $draft.recurrenceRequirePriorTerminal)
       Toggle("Pause schedule", isOn: $draft.recurrencePaused)
+    }
+
+    @ViewBuilder private var weeklyWeekdayControls: some View {
+      VStack(alignment: .leading, spacing: 10) {
+        HStack {
+          Text("Weekdays").font(.subheadline.weight(.medium))
+          Spacer()
+          Text(draft.recurrenceWeekdaySummary)
+            .font(.caption)
+            .foregroundStyle(recurrenceWeekdayError == nil ? Color.secondary : Color.red)
+            .accessibilityIdentifier("editor-weekdays-summary")
+        }
+        LazyVGrid(
+          columns: [GridItem(.adaptive(minimum: weekdayMinWidth), spacing: 8)],
+          alignment: .leading,
+          spacing: 8
+        ) {
+          ForEach(RecurrenceWeekday.all) { weekday in
+            let selected = draft.isRecurrenceWeekdaySelected(weekday.id)
+            Button {
+              draft.toggleRecurrenceWeekday(weekday.id)
+            } label: {
+              HStack(spacing: 4) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                  .font(.caption)
+                Text(weekday.shortLabel)
+                  .font(.subheadline.weight(selected ? .semibold : .regular))
+                  .lineLimit(1)
+                  .minimumScaleFactor(0.85)
+              }
+              .padding(.horizontal, 8)
+              .padding(.vertical, 8)
+              .frame(maxWidth: .infinity, minHeight: 44)
+              .foregroundStyle(selected ? Color.accentColor : Color.primary)
+              .background(
+                selected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: 10)
+              )
+              .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                  .strokeBorder(
+                    selected ? Color.accentColor : Color.secondary.opacity(0.25),
+                    lineWidth: selected ? 1.5 : 1)
+              )
+              .contentShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(weekday.fullName)
+            .accessibilityInputLabels([weekday.fullName, weekday.shortLabel])
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityIdentifier("editor-weekday-\(weekday.id)")
+          }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Weekdays")
+        .accessibilityIdentifier("editor-weekdays-picker")
+      }
+      .padding(.vertical, 4)
+      if let recurrenceWeekdayError {
+        PhoneError(text: recurrenceWeekdayError)
+          .accessibilityIdentifier("editor-weekdays-error")
+      }
     }
 
     private var providerFields: some View {
@@ -650,7 +729,12 @@
       pending?.cancel()
       await pending?.value
     }
+    private func resignKeyboard() {
+      UIApplication.shared.sendAction(
+        #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
     private func cancel() {
+      resignKeyboard()
       if dirty {
         confirmCancel = true
       } else {
@@ -677,6 +761,10 @@
       } catch { failure = error.localizedDescription }
     }
     private func publish() async {
+      if let recurrenceWeekdayError {
+        failure = recurrenceWeekdayError
+        return
+      }
       saving = true
       defer { saving = false }
       await joinAutosave()
