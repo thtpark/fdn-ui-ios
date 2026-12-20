@@ -7,15 +7,13 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("More", in: app)
-    app.staticTexts["Agents"].tap()
+    waitForPreviewReady(in: app)
+    selectTab("Agents", in: app)
     let agent = app.staticTexts["Atlas"].firstMatch
     XCTAssertTrue(agent.waitForExistence(timeout: 10))
     agent.tap()
-    let edit = app.buttons["Set provider & model defaults"].firstMatch
-    XCTAssertTrue(edit.waitForExistence(timeout: 10))
-    edit.tap()
+    openAgentModelMenu(in: app)
+    tapMenuChoice("Set provider & model defaults…", in: app)
     let provider = app.descendants(matching: .any)["authenticated-provider-picker"].firstMatch
     XCTAssertTrue(provider.waitForExistence(timeout: 10))
     provider.tap()
@@ -43,9 +41,8 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("More", in: app)
-    app.staticTexts["Agents"].tap()
+    waitForPreviewReady(in: app)
+    selectTab("Agents", in: app)
     let atlas = app.staticTexts["Atlas"].firstMatch
     XCTAssertTrue(atlas.waitForExistence(timeout: 10))
     atlas.tap()
@@ -93,15 +90,18 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("More", in: app)
-    app.staticTexts["Agents"].tap()
+    waitForPreviewReady(in: app)
+    selectTab("Agents", in: app)
     let atlas = app.staticTexts["Atlas"].firstMatch
     XCTAssertTrue(atlas.waitForExistence(timeout: 10))
     atlas.tap()
-    let initShortcut = app.buttons["phone-agent-local-model-init"].firstMatch
-    XCTAssertTrue(initShortcut.waitForExistence(timeout: 10))
-    initShortcut.tap()
+    openAgentModelMenu(in: app)
+    let initShortcut = app.descendants(matching: .any)["phone-agent-local-model-init"].firstMatch
+    if initShortcut.waitForExistence(timeout: 5), initShortcut.isHittable {
+      initShortcut.tap()
+    } else {
+      tapMenuChoice("Initialize local model…", in: app)
+    }
     let confirm = app.buttons["agent-control-confirm"].firstMatch
     XCTAssertTrue(confirm.waitForExistence(timeout: 10))
     XCTAssertTrue(confirm.isEnabled)
@@ -121,8 +121,8 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("Chat", in: app)
+    waitForPreviewReady(in: app)
+    openAssistant(in: app)
     let composer = app.descendants(matching: .any)["chat-composer"].firstMatch
     XCTAssertTrue(composer.waitForExistence(timeout: 10))
     composer.tap()
@@ -161,27 +161,50 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
+    selectTaskViewMode("Focus", in: app)
     XCTAssertFalse(app.staticTexts["Write something"].exists)
-    capture("Home - populated", app: app)
-
-    selectTab("Tasks", in: app)
     XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
     let status = app.descendants(matching: .any)["task-status-filter"].firstMatch
-    XCTAssertTrue(status.exists)
+    XCTAssertFalse(status.exists, "Status filter must stay hidden in Focus mode.")
+    capture("Tasks - focus populated", app: app)
+
+    selectTaskViewMode("Board", in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["task-board"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertFalse(status.exists, "Status filter must stay hidden in Board mode.")
+
+    selectTaskViewMode("List", in: app)
+    XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
+    XCTAssertTrue(status.waitForExistence(timeout: 5))
     status.tap()
     tapMenuChoice("Cancelled", in: app)
     XCTAssertTrue(
       app.descendants(matching: .any)["tasks-empty"].firstMatch.waitForExistence(timeout: 10))
     capture("Tasks - empty filter", app: app)
 
-    selectTab("Home", in: app)
-    app.buttons["summary-tasks"].tap()
-    capture("Tasks - summary destination", app: app)
+    status.tap()
+    tapMenuChoice("All statuses", in: app)
+    capture("Tasks - cleared status filter", app: app)
     XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
     XCTAssertFalse(app.descendants(matching: .any)["tasks-empty"].firstMatch.exists)
+    selectTaskViewMode("Focus", in: app)
+
+    openAccountSheet(in: app)
+    XCTAssertTrue(app.staticTexts["Mira"].firstMatch.exists)
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@", "Connection & mode")
+      ).firstMatch.exists)
+    capture("Account sheet - connected founder", app: app)
+    app.buttons["Done"].firstMatch.tap()
+    XCTAssertTrue(
+      app.navigationBars["Account"].firstMatch.wait(for: \.exists, toEqual: false, timeout: 5))
 
     selectTab("Messages", in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["phone-messages-ai-assistant"].firstMatch.waitForExistence(
+        timeout: 10))
     XCTAssertTrue(app.staticTexts["Atlas"].firstMatch.waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Core Agents"].firstMatch.exists)
     XCTAssertTrue(app.staticTexts["Fieldwork"].firstMatch.exists)
@@ -194,8 +217,8 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("Notes", in: app)
+    waitForPreviewReady(in: app)
+    openSharedNotes(in: app)
     XCTAssertTrue(app.staticTexts["Our mission"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Working principles"].exists)
     XCTAssertTrue(app.staticTexts["Keep full context available."].exists)
@@ -213,12 +236,9 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     selectTab("Messages", in: app)
-    let newRoom = app.buttons["phone-new-room"].firstMatch
-    XCTAssertTrue(newRoom.waitForExistence(timeout: 10))
-    newRoom.tap()
-    XCTAssertTrue(app.staticTexts["New Chat"].waitForExistence(timeout: 10))
+    openNewRoomSheet(in: app)
     capture("New chat sheet - room options", app: app)
     app.buttons["Cancel"].firstMatch.tap()
   }
@@ -229,8 +249,10 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     selectTab("Tasks", in: app)
+    selectTaskViewMode("Focus", in: app)
+    XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
     onboardingTask(in: app).tap()
     let section = app.descendants(matching: .any)["task-section"].firstMatch
     XCTAssertTrue(section.waitForExistence(timeout: 10))
@@ -267,7 +289,7 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     app.open(try XCTUnwrap(URL(string: "foundation://unsupported")))
     let alert = app.alerts["Foundation"]
     XCTAssertTrue(alert.waitForExistence(timeout: 5))
@@ -284,8 +306,8 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("Notes", in: app)
+    waitForPreviewReady(in: app)
+    openSharedNotes(in: app)
     app.buttons["Edit shared note"].tap()
     let body = app.textViews["editor-body"]
     XCTAssertTrue(body.waitForExistence(timeout: 10))
@@ -639,9 +661,9 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     selectTab("Tasks", in: app)
-    app.buttons["List"].firstMatch.tap()
+    selectTaskViewMode("List", in: app)
     let task = onboardingTask(in: app)
     XCTAssertTrue(task.waitForExistence(timeout: 10))
     XCTAssertTrue(task.label.contains("Polish the onboarding flow"), task.label)
@@ -650,21 +672,19 @@ final class FoundationUITests: XCTestCase {
       task.label.contains("Updated") || task.label.contains("No update time"), task.label)
     capture("Tasks - compact issue list", app: app)
 
-    app.buttons["Board"].firstMatch.tap()
+    selectTaskViewMode("Board", in: app)
     let board = app.descendants(matching: .any)["task-board"].firstMatch
     XCTAssertTrue(board.waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Backlog"].firstMatch.exists)
     let verification = app.staticTexts["Awaiting Verification"].firstMatch
     let done = app.staticTexts["Done"].firstMatch
-    var sawVerification = board.frame.intersects(verification.frame)
-    for _ in 0..<5 where !board.frame.intersects(done.frame) {
-      board.swipeLeft()
-      sawVerification = sawVerification || board.frame.intersects(verification.frame)
-    }
-    XCTAssertTrue(sawVerification)
-    XCTAssertTrue(board.frame.intersects(done.frame))
+    XCTAssertTrue(verification.exists)
+    XCTAssertTrue(done.exists)
+    XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
+    done.tap()
+    XCTAssertTrue(app.staticTexts["No tasks in Done."].firstMatch.waitForExistence(timeout: 5))
     capture("Tasks - verification and done lanes", app: app)
-    app.buttons["List"].firstMatch.tap()
+    selectTaskViewMode("List", in: app)
 
     let saved = app.descendants(matching: .any)["task-saved-filters"].firstMatch
     let filterToolbar = app.descendants(matching: .any)["task-filter-toolbar"].firstMatch
@@ -735,7 +755,7 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     selectTab("Messages", in: app)
     let conversation = app.staticTexts["Atlas"].firstMatch
     XCTAssertTrue(conversation.waitForExistence(timeout: 10))
@@ -797,19 +817,18 @@ final class FoundationUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]
     app.launch()
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
-    selectTab("More", in: app)
-    app.staticTexts["Files"].tap()
+    waitForPreviewReady(in: app)
+    selectTab("Library", in: app)
+    app.staticTexts["Files"].firstMatch.tap()
     XCTAssertTrue(
       app.buttons["Upload file..."].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["Upload file..."].isEnabled)
     XCTAssertTrue(app.staticTexts["No files in this page."].waitForExistence(timeout: 10))
     capture("Files - successfully empty", app: app)
-    let adaptiveBack = app.descendants(matching: .any)["BackButton"].firstMatch
-    let back = adaptiveBack.exists ? adaptiveBack : app.navigationBars.buttons.firstMatch
-    XCTAssertTrue(back.waitForExistence(timeout: 5))
-    back.tap()
-    app.staticTexts["Diaries, skills & ideas"].tap()
+    navigateBack(in: app)
+    let publications = app.staticTexts["Publications"].firstMatch
+    XCTAssertTrue(publications.waitForExistence(timeout: 5))
+    publications.tap()
     XCTAssertTrue(app.buttons["New publication"].waitForExistence(timeout: 10))
     app.buttons["New publication"].tap()
     XCTAssertTrue(app.staticTexts["Shared with the team"].waitForExistence(timeout: 10))
@@ -833,9 +852,10 @@ final class FoundationUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]
     app.launch()
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     XCTAssertTrue(app.staticTexts["preview-banner"].exists)
     selectTab("Tasks", in: app)
+    selectTaskViewMode("Focus", in: app)
     let task = onboardingTask(in: app)
     XCTAssertTrue(task.waitForExistence(timeout: 10))
     task.tap()
@@ -864,10 +884,10 @@ final class FoundationUITests: XCTestCase {
     messagesShot.name = "Realtime Messages rooms"
     messagesShot.lifetime = .keepAlways
     add(messagesShot)
-    app.buttons["phone-new-room"].firstMatch.tap()
-    XCTAssertTrue(app.staticTexts["New Chat"].waitForExistence(timeout: 10))
+    openNewRoomSheet(in: app)
     app.buttons["Cancel"].firstMatch.tap()
-    XCTAssertTrue(app.buttons["phone-new-room"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["phone-new-room"].firstMatch.waitForExistence(timeout: 5))
     app.terminate()
   }
 
@@ -875,7 +895,12 @@ final class FoundationUITests: XCTestCase {
   func testActualEmbeddedPhonePreparationWithoutEnrollmentOrNetwork() throws {
     let app = XCUIApplication()
     app.launch()
-    app.descendants(matching: .any)["Connection and identity"].firstMatch.tap()
+    openAccountSheet(in: app)
+    let connection = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label CONTAINS %@", "Connection & mode")
+    ).firstMatch
+    XCTAssertTrue(connection.waitForExistence(timeout: 5))
+    connection.tap()
     let prepare = app.buttons["Prepare signed public request"]
     XCTAssertTrue(prepare.waitForExistence(timeout: 10))
     prepare.tap()
@@ -904,8 +929,10 @@ final class FoundationUITests: XCTestCase {
       XCUIDevice.shared.orientation = .portrait
       app.terminate()
     }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     selectTab("Tasks", in: app)
+    selectTaskViewMode("Focus", in: app)
+    XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
     onboardingTask(in: app).tap()
     let section = app.descendants(matching: .any)["task-section"].firstMatch
     XCTAssertTrue(section.waitForExistence(timeout: 10))
@@ -954,24 +981,27 @@ final class FoundationUITests: XCTestCase {
     app.launchArguments = ["--preview"]
     app.launch()
     defer { app.terminate() }
-    XCTAssertTrue(app.staticTexts["Attention"].waitForExistence(timeout: 15))
+    waitForPreviewReady(in: app)
     selectTab("Tasks", in: app)
+    selectTaskViewMode("Focus", in: app)
+    XCTAssertTrue(onboardingTask(in: app).waitForExistence(timeout: 10))
     onboardingTask(in: app).tap()
     let comment = app.buttons["Comment"].firstMatch
-    let edit = app.buttons["Edit details"].firstMatch
+    let options = app.buttons["task-actions"].firstMatch
     XCTAssertTrue(comment.waitForExistence(timeout: 10))
-    XCTAssertTrue(edit.waitForExistence(timeout: 10))
+    XCTAssertTrue(options.waitForExistence(timeout: 10))
     XCTAssertTrue(comment.isHittable)
-    XCTAssertTrue(edit.isHittable)
+    XCTAssertTrue(options.isHittable)
     let window = app.windows.firstMatch.frame
-    for action in [comment, edit] {
+    for action in [comment, options] {
       XCTAssertGreaterThanOrEqual(action.frame.minX, window.minX)
       XCTAssertLessThanOrEqual(action.frame.maxX, window.maxX)
       XCTAssertGreaterThanOrEqual(action.frame.height, 44)
       XCTAssertGreaterThanOrEqual(action.frame.width, 44)
     }
-    XCTAssertFalse(comment.frame.intersects(edit.frame))
-    edit.tap()
+    XCTAssertFalse(comment.frame.intersects(options.frame))
+    options.tap()
+    tapMenuChoice("Edit details…", in: app)
     XCTAssertTrue(editorCancel(in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(editorCancel(in: app).isHittable)
     XCTAssertTrue(app.descendants(matching: .any)["editor-publish"].firstMatch.isHittable)
@@ -996,16 +1026,74 @@ final class FoundationUITests: XCTestCase {
   }
 
   @MainActor
-  private func selectTab(_ title: String, in app: XCUIApplication) {
-    if title == "Notes" {
-      selectTab("More", in: app)
-      let notesLink = app.descendants(matching: .any)["more-open-notes"].firstMatch
-      let fallback = app.staticTexts["Shared notes"].firstMatch
-      let target = notesLink.waitForExistence(timeout: 5) ? notesLink : fallback
-      XCTAssertTrue(target.exists)
-      target.tap()
-      return
+  private func waitForPreviewReady(in app: XCUIApplication) {
+    XCTAssertTrue(app.staticTexts["preview-banner"].waitForExistence(timeout: 15))
+    let createTask = app.buttons["task-create"].firstMatch
+    XCTAssertTrue(createTask.waitForExistence(timeout: 10))
+    XCTAssertTrue(createTask.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+  }
+
+  @MainActor
+  private func selectTaskViewMode(_ mode: String, in app: XCUIApplication) {
+    let picker = app.segmentedControls["task-view-mode"].firstMatch
+    let segment =
+      picker.waitForExistence(timeout: 5)
+      ? picker.buttons[mode].firstMatch : app.buttons[mode].firstMatch
+    XCTAssertTrue(segment.waitForExistence(timeout: 5), "Missing task view mode: \(mode)")
+    if !segment.isSelected {
+      segment.tap()
     }
+  }
+
+  @MainActor
+  private func openAccountSheet(in app: XCUIApplication) {
+    let account = app.buttons["phone-account-button"].firstMatch
+    XCTAssertTrue(account.waitForExistence(timeout: 10))
+    account.tap()
+    XCTAssertTrue(app.navigationBars["Account"].firstMatch.waitForExistence(timeout: 5))
+  }
+
+  @MainActor
+  private func openAssistant(in app: XCUIApplication) {
+    selectTab("Messages", in: app)
+    let assistant = app.descendants(matching: .any)["phone-messages-ai-assistant"].firstMatch
+    XCTAssertTrue(assistant.waitForExistence(timeout: 10))
+    assistant.tap()
+  }
+
+  @MainActor
+  private func openSharedNotes(in app: XCUIApplication) {
+    selectTab("Library", in: app)
+    let notesLink = app.descendants(matching: .any)["more-open-notes"].firstMatch
+    let fallback = app.staticTexts["Shared notes"].firstMatch
+    let target = notesLink.waitForExistence(timeout: 5) ? notesLink : fallback
+    XCTAssertTrue(target.exists)
+    target.tap()
+  }
+
+  @MainActor
+  private func openAgentModelMenu(in app: XCUIApplication) {
+    let menu = app.descendants(matching: .any).matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Model & sign-in")
+    ).firstMatch
+    XCTAssertTrue(menu.waitForExistence(timeout: 10))
+    menu.tap()
+  }
+
+  @MainActor
+  private func openNewRoomSheet(in app: XCUIApplication) {
+    let newRoom = app.descendants(matching: .any)["phone-new-room"].firstMatch
+    XCTAssertTrue(newRoom.waitForExistence(timeout: 10))
+    newRoom.tap()
+    let newChatBar = app.navigationBars["New Chat"].firstMatch
+    if !newChatBar.waitForExistence(timeout: 1) {
+      tapMenuChoice("New conversation…", in: app)
+    }
+    XCTAssertTrue(newChatBar.waitForExistence(timeout: 10))
+  }
+
+  @MainActor
+  private func selectTab(_ title: String, in app: XCUIApplication) {
     let tab = app.tabBars.buttons[title].firstMatch
     if tab.waitForExistence(timeout: 3), tab.isHittable {
       tab.tap()
