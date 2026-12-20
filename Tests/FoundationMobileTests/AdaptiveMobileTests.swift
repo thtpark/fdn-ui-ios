@@ -1183,6 +1183,232 @@ struct AdaptiveMobileTests {
     await session2.close()
   }
 
+  @Test
+  func responsibilityCreateEditorShowsUnavailableExplanationDisablesPublishAndNeverDispatches()
+    async throws
+  {
+    let root = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let recorder = RecordingMutationCLI()
+    let session = MobileSession(preview: true, root: root, client: recorder)
+    await session.activate()
+    #expect(session.foreground)
+    #expect(session.model.connected)
+    #expect(session.manualAvailable)
+    let binding = try #require(session.model.binding)
+
+    let createRequest = EditorRequest(
+      .responsibilityCreate,
+      target: PreviewIDs.project + PreviewIDs.atlas,
+      basis: .object([
+        "project_id": .string(PreviewIDs.project),
+        "owner_id": .string(PreviewIDs.atlas),
+      ]))
+    let state = PhoneEditorState(session: session, request: createRequest)
+    state.draft.title = "Nightly simulator check"
+    state.draft.body = "Verify mobile simulator builds against current macOS main."
+    #expect(try state.draft.mutation(for: createRequest).kind == .responsibilitySet)
+
+    #expect(state.isUnavailableOnPhone)
+    #expect(state.unavailableReason == .responsibility)
+    #expect(
+      state.unavailableExplanation
+        == "Responsibility controls are unavailable on this foreground phone.")
+    #if os(iOS)
+      #expect(
+        PhoneEditor.unavailableExplanation(for: .responsibilityCreate)
+          == state.unavailableExplanation)
+      _ = PhoneEditor(session: session, request: createRequest)
+    #endif
+    #expect(!state.modeAndIdentityPermitPublish())
+    #expect(!state.canPublish())
+    #expect(state.isPublishDisabled())
+
+    await state.restore()
+    #expect(state.loaded)
+    #expect(!state.dirty)
+    #expect(!state.modeAndIdentityPermitPublish())
+    #expect(!state.canPublish())
+    #expect(state.isPublishDisabled())
+
+    var prepareCalled = false
+    let published = await state.publish { prepareCalled = true }
+    #expect(!published)
+    #expect(!prepareCalled)
+    #expect(state.failure == state.unavailableExplanation)
+    #expect(await recorder.dispatchedMutations().isEmpty)
+    #expect(session.model.proposals.isEmpty)
+    #expect(session.model.unresolved.isEmpty)
+    #expect(
+      try await session.model.privateStore.draft(key: state.draftKey, binding: binding) == nil)
+
+    state.teardown()
+    await session.close()
+  }
+
+  @Test
+  func responsibilityEditEditorShowsUnavailableExplanationDisablesPublishAndNeverDispatches()
+    async throws
+  {
+    let root = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let recorder = RecordingMutationCLI()
+    let session = MobileSession(preview: true, root: root, client: recorder)
+    await session.activate()
+    #expect(session.foreground)
+    #expect(session.model.connected)
+    #expect(session.manualAvailable)
+    let binding = try #require(session.model.binding)
+
+    let responsibilityID = "responsibility_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let existing = try await recorder.query(ReadQuery(.responsibility, id: responsibilityID)).data
+    let editRequest = EditorRequest(.responsibilityEdit, target: responsibilityID, basis: existing)
+    let state = PhoneEditorState(session: session, request: editRequest)
+    state.draft.title = "Updated responsibility title"
+    state.draft.body = "Updated instructions from fixture."
+    #expect(try state.draft.mutation(for: editRequest).kind == .responsibilitySet)
+
+    #expect(state.isUnavailableOnPhone)
+    #expect(state.unavailableReason == .responsibility)
+    #expect(
+      state.unavailableExplanation
+        == "Responsibility controls are unavailable on this foreground phone.")
+    #if os(iOS)
+      #expect(
+        PhoneEditor.unavailableExplanation(for: .responsibilityEdit)
+          == state.unavailableExplanation)
+      _ = PhoneEditor(session: session, request: editRequest)
+    #endif
+    #expect(!state.modeAndIdentityPermitPublish())
+    #expect(!state.canPublish())
+    #expect(state.isPublishDisabled())
+
+    await state.restore()
+    #expect(state.loaded)
+    #expect(!state.dirty)
+    #expect(!state.modeAndIdentityPermitPublish())
+    #expect(!state.canPublish())
+    #expect(state.isPublishDisabled())
+
+    var prepareCalled = false
+    let published = await state.publish { prepareCalled = true }
+    #expect(!published)
+    #expect(!prepareCalled)
+    #expect(state.failure == state.unavailableExplanation)
+    #expect(await recorder.dispatchedMutations().isEmpty)
+    #expect(session.model.proposals.isEmpty)
+    #expect(session.model.unresolved.isEmpty)
+    #expect(
+      try await session.model.privateStore.draft(key: state.draftKey, binding: binding) == nil)
+
+    state.teardown()
+    await session.close()
+  }
+
+  @Test
+  func workspaceEditorsRetainUnavailableRestrictionsWhileSupportedPhoneEditorStillPublishes()
+    async throws
+  {
+    let root = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let recorder = RecordingMutationCLI()
+    let session = MobileSession(preview: true, root: root, client: recorder)
+    await session.activate()
+    #expect(session.manualAvailable)
+    let binding = try #require(session.model.binding)
+    let taskRecord = try await recorder.query(ReadQuery(.task, id: PreviewIDs.task)).data
+    let workspaceRef = "workspace_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+    let workspaceRequests: [(EditorRequest, (inout EditorDraft) -> Void)] = [
+      (
+        EditorRequest(.taskWorkspace, target: PreviewIDs.task, basis: taskRecord),
+        { draft in
+          draft.body = workspaceRef
+          draft.reason = "Override workspace in fixture"
+        }
+      ),
+      (
+        EditorRequest(.workspaceBind),
+        { draft in
+          draft.body = "/tmp/foundation-fixture-workspace"
+          draft.allowTools = true
+        }
+      ),
+      (EditorRequest(.workspaceEnable, target: workspaceRef), { _ in }),
+      (EditorRequest(.workspaceDisable, target: workspaceRef), { _ in }),
+    ]
+
+    for (request, populate) in workspaceRequests {
+      let state = PhoneEditorState(session: session, request: request)
+      populate(&state.draft)
+      _ = try state.draft.mutation(for: request)
+
+      #expect(state.isUnavailableOnPhone)
+      #expect(state.unavailableReason == .desktopWorkspace)
+      #expect(
+        state.unavailableExplanation
+          == "Desktop workspace/provider controls are unavailable on this foreground phone.")
+      #if os(iOS)
+        #expect(
+          PhoneEditor.unavailableExplanation(for: request.kind) == state.unavailableExplanation)
+        _ = PhoneEditor(session: session, request: request)
+      #endif
+      #expect(!state.modeAndIdentityPermitPublish())
+      #expect(!state.canPublish())
+      #expect(state.isPublishDisabled())
+
+      await state.restore()
+      #expect(state.loaded)
+      #expect(!state.canPublish())
+      #expect(state.isPublishDisabled())
+
+      var prepareCalled = false
+      let published = await state.publish { prepareCalled = true }
+      #expect(!published)
+      #expect(!prepareCalled)
+      #expect(state.failure == state.unavailableExplanation)
+      #expect(
+        try await session.model.privateStore.draft(key: state.draftKey, binding: binding) == nil)
+      state.teardown()
+    }
+
+    #expect(await recorder.dispatchedMutations().isEmpty)
+    #expect(session.model.proposals.isEmpty)
+
+    let commentRequest = EditorRequest(.comment, target: PreviewIDs.task, basis: taskRecord)
+    let commentEditor = PhoneEditorState(session: session, request: commentRequest)
+    #expect(!commentEditor.isUnavailableOnPhone)
+    #expect(commentEditor.unavailableReason == nil)
+    #expect(commentEditor.unavailableExplanation == nil)
+    #if os(iOS)
+      #expect(PhoneEditor.unavailableExplanation(for: .comment) == nil)
+      _ = PhoneEditor(session: session, request: commentRequest)
+    #endif
+    #expect(commentEditor.isPublishDisabled())
+
+    await commentEditor.restore()
+    #expect(commentEditor.loaded)
+    #expect(commentEditor.canPublish())
+    #expect(!commentEditor.isPublishDisabled())
+
+    commentEditor.draft.body = "Supported phone comment still publishes cleanly."
+    let commentPublished = await commentEditor.publish()
+    #expect(commentPublished)
+    #expect(commentEditor.failure == nil)
+    let mutations = await recorder.dispatchedMutations()
+    #expect(mutations.count == 1)
+    #expect(mutations.first?.kind == .commentAdd)
+    #expect(mutations.first?.target == PreviewIDs.task)
+    #expect(session.model.proposals.count == 1)
+    #expect(session.model.proposals.first?.state == .accepted)
+    #expect(
+      try await session.model.privateStore.draft(key: commentEditor.draftKey, binding: binding)
+        == nil)
+
+    commentEditor.teardown()
+    await session.close()
+  }
+
   private func makeFixtureNote(
     scope: String, targetID: String, revision: Int64, content: String
   ) -> JSONValue {
@@ -1296,6 +1522,40 @@ private actor GatedNoteRefreshCLI: AgentCLI {
 
   func close() async {
     await base.close()
+  }
+}
+
+private actor RecordingMutationCLI: AgentCLI {
+  private let preview = PreviewCLI()
+  private var mutations: [Mutation] = []
+
+  func dispatchedMutations() -> [Mutation] {
+    mutations
+  }
+
+  func query(_ query: ReadQuery) async throws -> CLIResponse {
+    try await preview.query(query)
+  }
+
+  func mutate(_ mutation: Mutation, operationID: String) async throws -> CLIResponse {
+    mutations.append(mutation)
+    return try await preview.mutate(mutation, operationID: operationID)
+  }
+
+  func observations() async -> AsyncThrowingStream<ObservationEvent, any Error> {
+    await preview.observations()
+  }
+
+  func watch(since: String?) async -> AsyncThrowingStream<JSONValue, any Error> {
+    await preview.watch(since: since)
+  }
+
+  func setSubscriptions(_ queries: [ReadQuery]) async throws {
+    try await preview.setSubscriptions(queries)
+  }
+
+  func close() async {
+    await preview.close()
   }
 }
 

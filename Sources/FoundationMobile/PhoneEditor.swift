@@ -54,11 +54,27 @@
       _state = State(initialValue: PhoneEditorState(session: session, request: request))
     }
 
+    static func unavailableExplanation(for kind: EditorKind) -> String? {
+      switch kind {
+      case .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
+        PhoneEditorUnavailableReason.desktopWorkspace.explanation
+      case .responsibilityCreate, .responsibilityEdit:
+        PhoneEditorUnavailableReason.responsibility.explanation
+      case .message, .reply, .messageRead, .messageReceipt, .requestReport,
+        .taskCreate, .taskEdit, .taskRecurrence, .taskRecurrenceReconcile, .taskAssign,
+        .taskProvider, .taskStatus, .taskApprove, .taskVerify, .taskStop, .taskWithdraw,
+        .taskArchive, .comment, .commentEdit, .worklog, .note, .knowledge, .projectCreate,
+        .projectEdit, .status, .mode, .preferences, .mention, .signInRequest, .modelRequest,
+        .usageReset, .publicationCreate, .publicationEdit:
+        nil
+      }
+    }
+
     var body: some View {
       @Bindable var state = state
       NavigationStack {
         Form {
-          if let failure = state.failure {
+          if let failure = state.failure, failure != state.unavailableExplanation {
             Section { PhoneError(text: failure).accessibilityIdentifier("editor-error") }
           }
           if state.hasUnresolvedDraft {
@@ -72,14 +88,14 @@
           if activeRequest.kind == .note && state.needsNoteReconciliation {
             noteReconciliationSection
           }
-          if !modePermitsPublish {
+          if !state.isUnavailableOnPhone && !modePermitsPublish {
             Section {
               Text(
                 "Publishing is locked. Your draft is retained until authoritative mode and identity permit this action."
               ).foregroundStyle(.secondary)
             }
           }
-          if let revision = activeRequest.reviewedRevision {
+          if !state.isUnavailableOnPhone, let revision = activeRequest.reviewedRevision {
             Section {
               Text("Based on revision \(revision)").font(.footnote)
                 .accessibilityIdentifier("editor-basis-revision")
@@ -269,13 +285,14 @@
 
     private var publishButton: some View {
       Button(state.saving ? "Sending..." : activeRequest.kind.submitTitle) {
+        guard canPublish else { return }
         if activeRequest.kind == .note && state.draft.body.isEmpty {
           confirmClear = true
         } else {
           Task { await publish() }
         }
       }
-      .disabled(!state.loaded || state.saving || !canPublish)
+      .disabled(state.isPublishDisabled(modelSelectionAllowed: modelSelectionAllowed))
       .accessibilityIdentifier("editor-publish")
     }
 
@@ -620,7 +637,18 @@
       case .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
         Section {
           PhoneError(
-            text: "Desktop workspace/provider controls are unavailable on this foreground phone.")
+            text: Self.unavailableExplanation(for: activeRequest.kind)
+              ?? PhoneEditorUnavailableReason.desktopWorkspace.explanation
+          )
+          .accessibilityIdentifier("editor-unavailable")
+        }
+      case .responsibilityCreate, .responsibilityEdit:
+        Section {
+          PhoneError(
+            text: Self.unavailableExplanation(for: activeRequest.kind)
+              ?? PhoneEditorUnavailableReason.responsibility.explanation
+          )
+          .accessibilityIdentifier("editor-unavailable")
         }
 
       }
@@ -753,6 +781,7 @@
       }
     }
     private func publish() async {
+      guard canPublish else { return }
       let succeeded = await state.publish {
         if needsModelOptions, !state.draft.provider.isEmpty {
           guard let modelOptions else {

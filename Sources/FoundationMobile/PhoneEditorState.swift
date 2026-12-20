@@ -2,6 +2,20 @@ import Foundation
 import FoundationCore
 import Observation
 
+public enum PhoneEditorUnavailableReason: Equatable, Sendable {
+  case desktopWorkspace
+  case responsibility
+
+  public var explanation: String {
+    switch self {
+    case .desktopWorkspace:
+      "Desktop workspace/provider controls are unavailable on this foreground phone."
+    case .responsibility:
+      "Responsibility controls are unavailable on this foreground phone."
+    }
+  }
+}
+
 public struct SavedPhoneEditorDraft: Codable, Sendable {
   public var request: EditorRequest
   public var fields: EditorDraft
@@ -44,7 +58,42 @@ public final class PhoneEditorState {
 
   public var model: AppModel { session.model }
 
-  public var dirty: Bool { draft != original || restored || needsNoteReconciliation }
+  public static func unavailableReason(for kind: EditorKind) -> PhoneEditorUnavailableReason? {
+    switch kind {
+    case .taskWorkspace, .workspaceBind, .workspaceEnable, .workspaceDisable:
+      .desktopWorkspace
+    case .responsibilityCreate, .responsibilityEdit:
+      .responsibility
+    case .message, .reply, .messageRead, .messageReceipt, .requestReport,
+      .taskCreate, .taskEdit, .taskRecurrence, .taskRecurrenceReconcile, .taskAssign,
+      .taskProvider, .taskStatus, .taskApprove, .taskVerify, .taskStop, .taskWithdraw,
+      .taskArchive, .comment, .commentEdit, .worklog, .note, .knowledge, .projectCreate,
+      .projectEdit, .status, .mode, .preferences, .mention, .signInRequest, .modelRequest,
+      .usageReset, .publicationCreate, .publicationEdit:
+      nil
+    }
+  }
+
+  public static func unavailableExplanation(for kind: EditorKind) -> String? {
+    unavailableReason(for: kind)?.explanation
+  }
+
+  public var unavailableReason: PhoneEditorUnavailableReason? {
+    Self.unavailableReason(for: activeRequest.kind)
+      ?? Self.unavailableReason(for: initialRequest.kind)
+  }
+
+  public var unavailableExplanation: String? {
+    unavailableReason?.explanation
+  }
+
+  public var isUnavailableOnPhone: Bool {
+    unavailableReason != nil
+  }
+
+  public var dirty: Bool {
+    !isUnavailableOnPhone && (draft != original || restored || needsNoteReconciliation)
+  }
 
   public var hasUnresolvedDraft: Bool {
     model.unresolved.contains { $0.draftKey == draftKey }
@@ -84,6 +133,7 @@ public final class PhoneEditorState {
   }
 
   public func modeAndIdentityPermitPublish(modelSelectionAllowed: Bool = true) -> Bool {
+    guard !isUnavailableOnPhone else { return false }
     guard ![.message, .reply].contains(activeRequest.kind) || draft.recipient != model.actor?.id
     else {
       return false
@@ -98,6 +148,7 @@ public final class PhoneEditorState {
   }
 
   public func canPublish(modelSelectionAllowed: Bool = true) -> Bool {
+    guard !isUnavailableOnPhone else { return false }
     guard !hasUnresolvedDraft else { return false }
     if initialRequest.kind == .note {
       guard !needsNoteReconciliation, activeRequest.reviewedRevision != nil,
@@ -107,6 +158,10 @@ public final class PhoneEditorState {
       }
     }
     return modeAndIdentityPermitPublish(modelSelectionAllowed: modelSelectionAllowed)
+  }
+
+  public func isPublishDisabled(modelSelectionAllowed: Bool = true) -> Bool {
+    !loaded || saving || !canPublish(modelSelectionAllowed: modelSelectionAllowed)
   }
 
   static func decodeSavedDraft(
@@ -141,6 +196,11 @@ public final class PhoneEditorState {
 
   public func restore() async {
     binding = model.binding
+    if isUnavailableOnPhone {
+      loaded = true
+      model.setDraftFlusher(nil)
+      return
+    }
     do {
       if let binding,
         let saved = try await model.privateStore.draft(key: draftKey, binding: binding)
@@ -198,7 +258,7 @@ public final class PhoneEditorState {
   }
 
   public func persist() async throws {
-    guard loaded, let binding else { return }
+    guard loaded, !isUnavailableOnPhone, let binding else { return }
     let payload = SavedPhoneEditorDraft(request: activeRequest, fields: draft)
     let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(payload))
     try await model.privateStore.saveDraft(value, key: draftKey, binding: binding)
@@ -209,7 +269,7 @@ public final class PhoneEditorState {
   }
 
   func scheduleAutosave(delay: Duration) {
-    guard loaded else { return }
+    guard loaded, !isUnavailableOnPhone else { return }
     autosave?.cancel()
     autosave = Task { [weak self] in
       do {
@@ -259,6 +319,7 @@ public final class PhoneEditorState {
 
   public func keepAndClose() async -> Bool {
     await joinAutosave()
+    guard !isUnavailableOnPhone else { return true }
     do {
       try await persist()
       return true
@@ -393,6 +454,11 @@ public final class PhoneEditorState {
   @discardableResult
   public func publish(prepareDraft: (() throws -> Void)? = nil) async -> Bool {
     guard !saving, !reconcilingNote else { return false }
+    if let unavailable = unavailableExplanation {
+      await joinAutosave()
+      failure = unavailable
+      return false
+    }
     if initialRequest.kind == .note {
       await joinPendingNoteRefreshes()
       if needsNoteReconciliation || activeRequest.reviewedRevision == nil {
