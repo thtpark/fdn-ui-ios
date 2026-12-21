@@ -1643,6 +1643,136 @@ struct AdaptiveMobileTests {
   }
 
   @Test
+  func interruptedTransferPresentationHidesShortCredentialsWithoutPathsInStoredAndRetryFailures()
+    throws
+  {
+    let binding = try IdentityBinding(TransferRecoveryFixtureCLI.identityJSON())
+    let settings = ConnectionSettings(
+      executable: "/embedded/FoundationRuntime",
+      configuration: "/tmp/runtime/config.json")
+
+    // Pure credential-only stored failures without paths, URLs, quotes, or file extensions.
+    let storedCredentialCases:
+      [(failure: String, expected: InterruptedTransferPresentation.SafeReasonCategory)] = [
+        ("Relay rejected Bearer abc123", .connectionOrRelay),
+        ("Relay rejected Bearer x", .connectionOrRelay),
+        ("Unauthorized Bearer z9", .accessDenied),
+        ("Rejected Bearer abc123", .fallback),
+        ("Authorization: Bearer k", .fallback),
+        ("Authorization x1", .fallback),
+        ("Relay rejected Basic YTpi", .connectionOrRelay),
+        ("Relay rejected Basic $9", .connectionOrRelay),
+        ("Rejected Basic dXNlcjpwYXNz", .fallback),
+        ("Authentication failed for password p1", .accessDenied),
+        ("Relay rejected api key k9", .connectionOrRelay),
+        ("Rejected token t1", .fallback),
+        ("Rejected secret s9", .fallback),
+        ("Rejected sk-123", .fallback),
+        ("Rejected sk_live_9", .fallback),
+        ("Rejected ghp_123", .fallback),
+        ("Rejected tok_9", .fallback),
+        ("Rejected ASIA1Z", .fallback),
+        ("Rejected DPoP d1", .fallback),
+      ]
+
+    let forbiddenTokens = [
+      "Bearer", "bearer", "abc123", "z9", "x1", "Basic", "YTpi", "$9", "dXNlcjpwYXNz",
+      "password", "p1", "k9", "t1", "s9", "sk-123", "sk_live_9", "ghp_123", "tok_9",
+      "ASIA1Z", "DPoP", "d1",
+    ]
+
+    for (idx, item) in storedCredentialCases.enumerated() {
+      let direction = idx.isMultiple(of: 2) ? "upload" : "download"
+      let journal = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_77777777-7777-7777-7777-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: direction,
+        declaration: .object(["name": .string("summary-report.pdf")]),
+        failure: item.failure
+      )
+      let presentation = InterruptedTransferPresentation(journal: journal)
+      #expect(presentation.hasRecordedFailure)
+      #expect(presentation.reason == item.expected.rawValue)
+      let expectedPrefix =
+        direction == "upload"
+        ? "Interrupted upload, summary-report.pdf. "
+        : "Interrupted download, summary-report.pdf. "
+      #expect(presentation.accessibilitySummaryLabel == expectedPrefix + item.expected.rawValue)
+      for token in forbiddenTokens {
+        #expect(
+          !presentation.reason.contains(token),
+          "Stored credential failure leaked \(token) in reason: \(presentation.reason)")
+        #expect(
+          !presentation.accessibilitySummaryLabel.contains(token),
+          "Stored credential failure leaked \(token) in VoiceOver label: \(presentation.accessibilitySummaryLabel)"
+        )
+      }
+    }
+
+    // Pure credential-only retry failures without paths or other redaction triggers (banner + row + VoiceOver).
+    let baseJournal = try TransferRecoveryFixtureCLI.makeJournal(
+      id: "ui_88888888-8888-8888-8888-888888888888",
+      binding: binding,
+      settings: settings,
+      direction: "download",
+      declaration: .object(["name": .string("summary-report.pdf")]),
+      failure: nil
+    )
+    for (retryRaw, expectedCategory) in [
+      (
+        "Relay rejected Bearer abc123",
+        InterruptedTransferPresentation.SafeReasonCategory.connectionOrRelay
+      ),
+      (
+        "Unauthorized Bearer z9",
+        InterruptedTransferPresentation.SafeReasonCategory.accessDenied
+      ),
+      (
+        "Rejected Bearer abc123",
+        InterruptedTransferPresentation.SafeReasonCategory.fallback
+      ),
+      (
+        "Relay rejected Basic YTpi",
+        InterruptedTransferPresentation.SafeReasonCategory.connectionOrRelay
+      ),
+    ] {
+      let bannerText = InterruptedTransferPresentation.sanitizeErrorText(retryRaw)
+      let retriedPresentation = InterruptedTransferPresentation(
+        journal: baseJournal,
+        retryFailureOverride: bannerText
+      )
+      #expect(bannerText == expectedCategory.rawValue)
+      #expect(retriedPresentation.reason == expectedCategory.rawValue)
+      #expect(
+        retriedPresentation.accessibilitySummaryLabel
+          == "Interrupted download, summary-report.pdf. \(expectedCategory.rawValue)")
+      for token in forbiddenTokens {
+        #expect(!bannerText.contains(token), "Retry banner leaked \(token): \(bannerText)")
+        #expect(!retriedPresentation.reason.contains(token))
+        #expect(!retriedPresentation.accessibilitySummaryLabel.contains(token))
+      }
+    }
+
+    // Safe category outputs and normal non-secret diagnostics/filenames remain idempotent and readable.
+    for category in InterruptedTransferPresentation.SafeReasonCategory.allCases {
+      #expect(
+        InterruptedTransferPresentation.sanitizeErrorText(category.rawValue) == category.rawValue)
+      let resanitized = InterruptedTransferPresentation.sanitizeFailureReason(category.rawValue)
+      #expect(resanitized.hasRecordedFailure)
+      #expect(resanitized.text == category.rawValue)
+    }
+    #expect(
+      InterruptedTransferPresentation.sanitizeFailureReason(
+        "Transfer source does not identify retained private content."
+      ).text == "Transfer source does not identify retained private content.")
+    #expect(
+      InterruptedTransferPresentation.sanitizeFileNameString("Basic Plan.pdf") == "Basic Plan.pdf")
+    #expect(
+      InterruptedTransferPresentation.sanitizeFileNameString("Bearer abc123") == "Unnamed file")
+  }
+
+  @Test
   func transferRecoveryFixtureLifecycleCoversDisabledWritesRetryFailureAndSuccessfulClearing()
     async throws
   {
@@ -1771,6 +1901,36 @@ struct AdaptiveMobileTests {
         #expect(!sanitized.contains(leaked))
         #expect(!retriedDownloadView.reason.contains(leaked))
         #expect(!retriedDownloadView.accessibilitySummaryLabel.contains(leaked))
+      }
+    }
+
+    // Verify a standalone short-bearer retry failure without paths uses a safe category across banner, row, and persisted reload.
+    var shortBearerFailControl = failingControl
+    shortBearerFailControl.failResumeCode = "unavailable"
+    shortBearerFailControl.failResumeMessage = "Relay rejected Bearer abc123"
+    try JSONEncoder().encode(shortBearerFailControl).write(to: controlURL, options: .atomic)
+
+    do {
+      try await session.model.resumeTransfer(uploadJournal)
+      Issue.record("Expected simulated short-bearer retry failure.")
+    } catch {
+      let sanitized = InterruptedTransferPresentation.sanitizeErrorText(
+        error.localizedDescription)
+      let reloadedUpload = try #require(
+        session.model.transferJournals.first { $0.id == uploadJournal.id })
+      let retriedView = InterruptedTransferPresentation(
+        journal: reloadedUpload, retryFailureOverride: sanitized)
+      let persistedReloadView = InterruptedTransferPresentation(journal: reloadedUpload)
+      let expected = InterruptedTransferPresentation.SafeReasonCategory.connectionOrRelay.rawValue
+      #expect(sanitized == expected)
+      #expect(retriedView.reason == expected)
+      #expect(persistedReloadView.reason == expected)
+      for leaked in ["Bearer", "bearer", "abc123"] {
+        #expect(!sanitized.contains(leaked))
+        #expect(!retriedView.reason.contains(leaked))
+        #expect(!retriedView.accessibilitySummaryLabel.contains(leaked))
+        #expect(!persistedReloadView.reason.contains(leaked))
+        #expect(!persistedReloadView.accessibilitySummaryLabel.contains(leaked))
       }
     }
 

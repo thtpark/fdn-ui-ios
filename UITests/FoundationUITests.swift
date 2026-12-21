@@ -864,6 +864,7 @@ final class FoundationUITests: XCTestCase {
     let absentID = "ui_33333333-3333-3333-3333-333333333333"
     let longID = "ui_44444444-4444-4444-4444-444444444444"
     let spacedID = "ui_55555555-5555-5555-5555-555555555555"
+    let shortBearerID = "ui_66666666-6666-6666-6666-666666666666"
     let longFileName =
       "extremely_long_audit_artifact_filename_for_recovery_strip_wrapping_and_middle_truncation_verification_2026_final_v2.pdf"
     let longFailure =
@@ -920,6 +921,16 @@ final class FoundationUITests: XCTestCase {
         "failure": "Interrupted at /Users/alice/Quarterly Plans/notes.txt",
         "createRetainedLocalFile": true,
       ],
+      [
+        "id": shortBearerID,
+        "direction": "download",
+        "name": "audit-summary.txt",
+        "mediaType": "text/plain",
+        "contentUTF8": "audit-summary-disposable-fixture",
+        "fileID": "file_d0710000000000000000000000000006",
+        "failure": "Relay rejected Bearer abc123",
+        "createRetainedLocalFile": true,
+      ],
     ]
 
     func writeControl(
@@ -967,6 +978,7 @@ final class FoundationUITests: XCTestCase {
       "relay.fdn.local", "topsecretpw", "tok_998877", "abcd1234", "AIzaSyTestKey",
       "/private/var", "Secret", "ghp_1234567890",
       "Quarterly", "Plans", "Plans/notes.txt", "/notes.txt",
+      "Bearer", "abc123", "xy9",
     ]
 
     func assertNoSecretsOrPrivatePaths(in app: XCUIApplication) {
@@ -1010,12 +1022,16 @@ final class FoundationUITests: XCTestCase {
       .firstMatch
     let spacedSummary = app.descendants(matching: .any)["interrupted-transfer-summary-\(spacedID)"]
       .firstMatch
+    let shortBearerSummary = app.descendants(matching: .any)[
+      "interrupted-transfer-summary-\(shortBearerID)"
+    ].firstMatch
 
     XCTAssertTrue(uploadSummary.waitForExistence(timeout: 5))
     XCTAssertTrue(downloadSummary.exists)
     XCTAssertTrue(absentSummary.exists)
     XCTAssertTrue(longSummary.exists)
     XCTAssertTrue(spacedSummary.exists)
+    XCTAssertTrue(shortBearerSummary.exists)
 
     XCTAssertEqual(
       uploadSummary.label,
@@ -1031,6 +1047,12 @@ final class FoundationUITests: XCTestCase {
       spacedSummary.label,
       "Interrupted upload, sync-manifest.json. Transfer failed; diagnostic details hidden to protect private paths or credentials."
     )
+    XCTAssertEqual(
+      shortBearerSummary.label,
+      "Interrupted download, audit-summary.txt. Connection or relay error interrupted the transfer; private details hidden."
+    )
+    XCTAssertFalse(shortBearerSummary.label.contains("Bearer"), shortBearerSummary.label)
+    XCTAssertFalse(shortBearerSummary.label.contains("abc123"), shortBearerSummary.label)
     for label in [uploadSummary.label, downloadSummary.label, spacedSummary.label] {
       XCTAssertFalse(label.contains("notes.txt"), label)
       XCTAssertFalse(label.contains("Plans/notes.txt"), label)
@@ -1056,15 +1078,20 @@ final class FoundationUITests: XCTestCase {
     let absentButton = app.buttons["interrupted-transfer-reconcile-\(absentID)"].firstMatch
     let longButton = app.buttons["interrupted-transfer-reconcile-\(longID)"].firstMatch
     let spacedButton = app.buttons["interrupted-transfer-reconcile-\(spacedID)"].firstMatch
+    let shortBearerButton = app.buttons["interrupted-transfer-reconcile-\(shortBearerID)"]
+      .firstMatch
 
     XCTAssertEqual(uploadButton.label, "Reconcile upload for quarterly-report.pdf")
     XCTAssertEqual(downloadButton.label, "Reconcile download for quarterly-report.pdf")
     XCTAssertEqual(absentButton.label, "Reconcile download for field-notes.txt")
     XCTAssertEqual(spacedButton.label, "Reconcile upload for sync-manifest.json")
+    XCTAssertEqual(shortBearerButton.label, "Reconcile download for audit-summary.txt")
     XCTAssertTrue(longButton.label.hasPrefix("Reconcile upload for extremely_long_"))
     XCTAssertTrue(longButton.label.hasSuffix(".pdf"))
 
-    for button in [uploadButton, downloadButton, absentButton, longButton, spacedButton] {
+    for button in [
+      uploadButton, downloadButton, absentButton, longButton, spacedButton, shortBearerButton,
+    ] {
       XCTAssertFalse(button.isEnabled, "Reconcile must be disabled when manual writes are off.")
     }
 
@@ -1077,11 +1104,10 @@ final class FoundationUITests: XCTestCase {
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - disabled writes and VoiceOver labels", app: app)
 
-    // 2. Relaunch in manual mode with simulated retry failures containing unquoted spaced paths.
+    // 2. Relaunch in manual mode with simulated credential-only and spaced-path retry failures.
     try writeControl(
       mode: "manual",
-      failResumeMessage:
-        "Relay write failed for /private/var/mobile/Quarterly Plans/notes.txt with token=ghp_1234567890abcdef1234567890"
+      failResumeMessage: "Relay rejected Bearer abc123"
     )
     app.terminate()
     app.launch()
@@ -1089,7 +1115,9 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(strip.waitForExistence(timeout: 10))
     XCTAssertFalse(disabledNotice.exists)
 
-    for button in [uploadButton, downloadButton, absentButton, longButton, spacedButton] {
+    for button in [
+      uploadButton, downloadButton, absentButton, longButton, spacedButton, shortBearerButton,
+    ] {
       XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     }
 
@@ -1102,15 +1130,57 @@ final class FoundationUITests: XCTestCase {
       errorBanner.label.contains(
         "Connection or relay error interrupted the transfer; private details hidden."),
       errorBanner.label)
-    XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
-    XCTAssertFalse(errorBanner.label.contains("Plans/notes.txt"), errorBanner.label)
-    XCTAssertFalse(errorBanner.label.contains("Plans"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Bearer"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("abc123"), errorBanner.label)
     XCTAssertEqual(
       absentSummary.label,
       "Interrupted download, field-notes.txt. Connection or relay error interrupted the transfer; private details hidden."
     )
+    XCTAssertFalse(absentSummary.label.contains("Bearer"), absentSummary.label)
+    XCTAssertFalse(absentSummary.label.contains("abc123"), absentSummary.label)
 
-    // Also test an unclassified spaced-path retry error hitting the safe fallback on banner & row.
+    // Test an unclassified credential-only retry failure without paths hitting the safe fallback on banner & row.
+    try writeControl(
+      mode: "manual",
+      failResumeCode: "internal",
+      failResumeMessage: "Rejected Bearer xy9"
+    )
+    ensureButtonHittable(shortBearerButton, in: strip)
+    shortBearerButton.tap()
+    let expectedShortBearerFallback =
+      "Interrupted download, audit-summary.txt. Transfer failed; diagnostic details hidden to protect private paths or credentials."
+    XCTAssertTrue(
+      shortBearerSummary.wait(for: \.label, toEqual: expectedShortBearerFallback, timeout: 5),
+      shortBearerSummary.label)
+    XCTAssertTrue(
+      errorBanner.label.contains(
+        "Transfer failed; diagnostic details hidden to protect private paths or credentials."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Bearer"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("xy9"), errorBanner.label)
+    XCTAssertFalse(shortBearerSummary.label.contains("xy9"), shortBearerSummary.label)
+
+    // Also verify categorized and unclassified spaced-path retry failures remain hidden on banner & row.
+    try writeControl(
+      mode: "manual",
+      failResumeMessage:
+        "Relay write failed for /private/var/mobile/Quarterly Plans/notes.txt with token=ghp_1234567890abcdef1234567890"
+    )
+    ensureButtonHittable(downloadButton, in: strip)
+    downloadButton.tap()
+    let expectedDownloadRelay =
+      "Interrupted download, quarterly-report.pdf. Connection or relay error interrupted the transfer; private details hidden."
+    XCTAssertTrue(
+      downloadSummary.wait(for: \.label, toEqual: expectedDownloadRelay, timeout: 5),
+      downloadSummary.label)
+    XCTAssertTrue(
+      errorBanner.label.contains(
+        "Connection or relay error interrupted the transfer; private details hidden."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Plans/notes.txt"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Plans"), errorBanner.label)
+
     try writeControl(
       mode: "manual",
       failResumeCode: "internal",
@@ -1130,18 +1200,18 @@ final class FoundationUITests: XCTestCase {
     XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
     XCTAssertFalse(uploadSummary.label.contains("notes.txt"), uploadSummary.label)
 
-    // All 5 interrupted transfers remain retained after retry failures.
-    for id in [longID, absentID, uploadID, downloadID, spacedID] {
+    // All 6 interrupted transfers remain retained after retry failures.
+    for id in [shortBearerID, longID, absentID, uploadID, downloadID, spacedID] {
       XCTAssertTrue(
         app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch.exists)
     }
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - sanitized retry failure", app: app)
 
-    // 3. Clear the simulated failure and verify reconciling all 5 journals clears the strip.
+    // 3. Clear the simulated failure and verify reconciling all 6 journals clears the strip.
     try writeControl(mode: "manual", failResumeMessage: nil)
 
-    for id in [longID, absentID, uploadID, downloadID, spacedID] {
+    for id in [shortBearerID, longID, absentID, uploadID, downloadID, spacedID] {
       let row = app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch
       let button = app.buttons["interrupted-transfer-reconcile-\(id)"].firstMatch
       ensureButtonHittable(button, in: strip)
@@ -1153,6 +1223,7 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(strip.wait(for: \.exists, toEqual: false, timeout: 5))
     XCTAssertFalse(errorBanner.exists)
     XCTAssertTrue(app.staticTexts["quarterly-report.pdf"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["audit-summary.txt"].firstMatch.exists)
     XCTAssertTrue(app.staticTexts["field-notes.txt"].firstMatch.exists)
     XCTAssertTrue(app.staticTexts["sync-manifest.json"].firstMatch.exists)
     assertNoSecretsOrPrivatePaths(in: app)

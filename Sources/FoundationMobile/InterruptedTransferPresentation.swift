@@ -58,7 +58,7 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     }
   }
 
-  enum SafeReasonCategory: String, Equatable, Sendable {
+  enum SafeReasonCategory: String, CaseIterable, Equatable, Sendable {
     case storageLimit =
       "Transfer stopped because storage space or the file size limit was exceeded."
     case verification =
@@ -76,6 +76,7 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
   static let maxReasonCharacters = 180
   static let maxFileNameCharacters = 96
   static let absentReasonFallback = "Interrupted before completion; no failure reason recorded."
+  static let safeErrorFallback = "Transfer failed; reconcile to check status."
   static let unsafeReasonFallback = SafeReasonCategory.fallback.rawValue
 
   let id: String
@@ -182,7 +183,7 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
 
   static func sanitizeErrorText(_ raw: String) -> String {
     let result = sanitizeFailureReason(raw)
-    return result.hasRecordedFailure ? result.text : "Transfer failed; reconcile to check status."
+    return result.hasRecordedFailure ? result.text : safeErrorFallback
   }
 
   static func sanitizeFailureReason(_ raw: String?) -> (text: String, hasRecordedFailure: Bool) {
@@ -192,6 +193,12 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     let flattened = collapseWhitespace(raw)
     guard !flattened.isEmpty else {
       return (absentReasonFallback, false)
+    }
+    if flattened == absentReasonFallback {
+      return (absentReasonFallback, false)
+    }
+    if SafeReasonCategory(rawValue: flattened) != nil || flattened == safeErrorFallback {
+      return (flattened, true)
     }
     if containsUnsafeDiagnosticContent(in: flattened) {
       return (categorizedSafeReason(for: flattened).rawValue, true)
@@ -323,27 +330,53 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
       (#"\b(?:file|https?|ftp|sftp|ssh|ws|wss):"#, [.caseInsensitive]),
       (#"[^\s/@]+@[^\s/@]+\.[A-Za-z]{2,}"#, []),
       (
-        #"\b(?:proxy-authorization|authorization|www-authenticate|proxy-authenticate|set-cookie|cookie|x-api-key|x-auth-token)\s*[:=]"#,
+        #"\b(?:proxy-authorization|www-authenticate|proxy-authenticate|set-cookie|x-api-key|x-goog-api-key|x-auth-token|x-access-token|x-session-token|x-csrf-token|x-xsrf-token|private-token)\b"#,
         [.caseInsensitive]
       ),
       (
-        #"\b(?:bearer\s+[A-Za-z0-9._~+/=-]{8,}|basic\s+(?=[A-Za-z0-9+/=]*[0-9+/=])[A-Za-z0-9+/=]{8,})"#,
+        #"\b(?:authorization|cookie)\s*[:=]"#,
         [.caseInsensitive]
       ),
       (
-        #"--(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|identity[_-]?file)\b"#,
+        #"\bbearer(?:\s+\S+|\s*[:=])"#,
         [.caseInsensitive]
       ),
       (
-        #"(?:[?&]|\b)(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|sig|signature|auth|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)\b["']?\s*[:=]"#,
+        #"--(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|identity[_-]?file|bearer|auth|cookie)\b"#,
         [.caseInsensitive]
       ),
       (
-        #"\b(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|tok_[A-Za-z0-9_-]{6,})\b"#,
+        #"(?:[?&]|\b)(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|sig|signature|auth|bearer|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)\b["']?\s*[:=]"#,
+        [.caseInsensitive]
+      ),
+      (
+        #"\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]+|(?:sk|rk)_(?:live|test)_[A-Za-z0-9_-]+|whsec_[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|glpat-[A-Za-z0-9_-]+|AIza[0-9A-Za-z_-]+|AKIA[0-9A-Z]+|ASIA(?=[0-9A-Z]*[0-9])[0-9A-Z]+|xox[baprs]-[A-Za-z0-9-]+|tok_[A-Za-z0-9_-]+)\b"#,
         []
       ),
       (
         #"(?:\b(?:source_ui_[0-9a-f-]+|transfer_ui_[0-9a-f-]+(?:\.json)?|draft_[0-9a-f]{12,}(?:\.json)?|files_[0-9a-f]{12,}|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|NSFilePath)\b|(?<![A-Za-z0-9])\.(?:foundation|download_[0-9a-f-]+))"#,
+        [.caseInsensitive]
+      ),
+    ]
+    return specs.compactMap { try? NSRegularExpression(pattern: $0.0, options: $0.1) }
+  }()
+
+  private static let diagnosticCredentialRegexes: [NSRegularExpression] = {
+    let specs: [(String, NSRegularExpression.Options)] = [
+      (
+        #"\b(?:bearer|dpop|oauth|oauth2|apikey|ntlm|aws4-hmac-sha256)\b"#,
+        [.caseInsensitive]
+      ),
+      (
+        #"\b(?:basic|negotiate|authorization)(?:\s+\S+|\s*[:=])"#,
+        [.caseInsensitive]
+      ),
+      (
+        #"\bdigest\s+[A-Za-z0-9_-]+\s*="#,
+        [.caseInsensitive]
+      ),
+      (
+        #"\b(?:private[_ -]?key|ssh[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|id[_ -]?token|auth[_ -]?token|session[_ -]?token|client[_ -]?secret|bootstrap[_ -]?url|passphrase|password|passwd|pwd|secret|secrets|token|tokens|cookie|cookies|credential|credentials)\b"#,
         [.caseInsensitive]
       ),
     ]
@@ -399,6 +432,9 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
       }
     }
     if containsCredentialOrInternalIdentifier(in: flattened) {
+      return true
+    }
+    if diagnosticCredentialRegexes.contains(where: { matchesRegex($0, in: flattened) }) {
       return true
     }
     return diagnosticPathAndFileRegexes.contains { matchesRegex($0, in: flattened) }
