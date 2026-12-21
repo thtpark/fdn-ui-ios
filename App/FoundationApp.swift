@@ -18,6 +18,7 @@ struct FoundationApp: App {
       initialValue: MobileSession(
         preview: args.contains("--preview"),
         screenshots: args.contains("--screenshots"),
+        transferFixture: args.contains("--transfer-fixture"),
         screenshotPage: page))
   }
 

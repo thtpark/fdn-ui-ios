@@ -848,6 +848,565 @@ final class FoundationUITests: XCTestCase {
   }
 
   @MainActor
+  func
+    testInterruptedTransfersRecoveryStripDistinguishesSameNameDirectionsVoiceOverAndRecoveryStates()
+    throws
+  {
+    let fixtureDir = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+      .appendingPathComponent("fdn-transfer-recovery-ui-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: fixtureDir, withIntermediateDirectories: false,
+      attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: fixtureDir) }
+
+    let uploadID = "ui_11111111-1111-1111-1111-111111111111"
+    let downloadID = "ui_22222222-2222-2222-2222-222222222222"
+    let absentID = "ui_33333333-3333-3333-3333-333333333333"
+    let longID = "ui_44444444-4444-4444-4444-444444444444"
+    let spacedID = "ui_55555555-5555-5555-5555-555555555555"
+    let shortBearerID = "ui_66666666-6666-6666-6666-666666666666"
+    let credDeclID = "ui_77777777-7777-7777-7777-777777777777"
+    let credFileID = "ui_88888888-8888-8888-8888-888888888888"
+    let longFileName =
+      "extremely_long_audit_artifact_filename_for_recovery_strip_wrapping_and_middle_truncation_verification_2026_final_v2.pdf"
+    let longFailure =
+      "Chunk receipt does not match the exact bytes/offset during HTTP/1.1 503 gateway retry: "
+      + String(
+        repeating: "upstream verifier timed out waiting for chunk digest confirmation ", count: 5)
+
+    let seedJournals: [[String: Any]] = [
+      [
+        "id": uploadID,
+        "direction": "upload",
+        "name": "quarterly-report.pdf",
+        "mediaType": "application/pdf",
+        "contentUTF8": "upload-bytes-for-quarterly-report",
+        "failure":
+          "Chunk upload failed for /Users/alice/.foundation/workspaces/Quarterly Plans/source_ui_11111111-1111-1111-1111-111111111111 with Authorization: Bearer sk-live-secret1234567890abcdef and password=hunter2pass",
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": downloadID,
+        "direction": "download",
+        "name": "quarterly-report.pdf",
+        "mediaType": "application/pdf",
+        "contentUTF8": "download-bytes-for-quarterly-report",
+        "fileID": "file_d0710000000000000000000000000002",
+        "failure":
+          "Receipt rejected at /var/mobile/Containers/Data/Application/9F2A-SECRET/Library/Application Support/FoundationMobile/Quarterly Plans/notes.txt via https://founder:topsecretpw@relay.fdn.local/v1/files?token=tok_998877&sig=abcd1234 --api-key AIzaSyTestKey1234567890123456",
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": absentID,
+        "direction": "download",
+        "name": "field-notes.txt",
+        "mediaType": "text/plain",
+        "contentUTF8": "field-notes-disposable-fixture",
+        "fileID": "file_d0710000000000000000000000000003",
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": longID,
+        "direction": "upload",
+        "name": longFileName,
+        "mediaType": "application/pdf",
+        "contentUTF8": "long-upload-disposable-fixture",
+        "failure": longFailure,
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": spacedID,
+        "direction": "upload",
+        "name": "sync-manifest.json",
+        "mediaType": "application/json",
+        "contentUTF8": "{\"manifest\":true}",
+        "failure": "Interrupted at /Users/alice/Quarterly Plans/notes.txt",
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": shortBearerID,
+        "direction": "download",
+        "name": "audit-summary.txt",
+        "mediaType": "text/plain",
+        "contentUTF8": "audit-summary-disposable-fixture",
+        "fileID": "file_d0710000000000000000000000000006",
+        "failure": "Relay rejected Bearer abc123",
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": credDeclID,
+        "direction": "upload",
+        "name": "Basic demo",
+        "mediaType": "text/plain",
+        "contentUTF8": "credential-declaration-name-disposable-fixture",
+        "failure": "Transfer source does not identify retained private content.",
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": credFileID,
+        "direction": "download",
+        "name": "Negotiate demo9",
+        "mediaType": "text/plain",
+        "contentUTF8": "credential-file-metadata-disposable-fixture",
+        "fileID": "file_d0710000000000000000000000000008",
+        "omitDeclarationName": true,
+        "createRetainedLocalFile": true,
+      ],
+    ]
+
+    let invoiceFileID = "file_d0710000000000000000000000000091"
+    let receiptFileID = "file_d0710000000000000000000000000092"
+    let basicPlanFileID = "file_d0710000000000000000000000000093"
+    let longInvoiceName =
+      String(repeating: "a", count: 60) + "invoice" + String(repeating: "b", count: 40) + ".pdf"
+    let longReceiptName =
+      String(repeating: "a", count: 60) + "receipt" + String(repeating: "b", count: 40) + ".pdf"
+    let seedFiles: [[String: Any]] = [
+      [
+        "id": basicPlanFileID,
+        "name": "Basic Plan.pdf",
+        "mediaType": "application/pdf",
+        "contentUTF8": "basic-plan-disposable-fixture",
+      ],
+      [
+        "id": invoiceFileID,
+        "name": longInvoiceName,
+        "mediaType": "application/pdf",
+        "contentUTF8": "long-invoice-disposable-fixture",
+      ],
+      [
+        "id": receiptFileID,
+        "name": longReceiptName,
+        "mediaType": "application/pdf",
+        "contentUTF8": "long-receipt-disposable-fixture",
+      ],
+    ]
+
+    func writeControl(
+      mode: String,
+      failResumeCode: String? = nil,
+      failResumeMessage: String?
+    ) throws {
+      var payload: [String: Any] = [
+        "mode": mode,
+        "seedJournals": seedJournals,
+        "seedFiles": seedFiles,
+      ]
+      if let failResumeCode {
+        payload["failResumeCode"] = failResumeCode
+      }
+      if let failResumeMessage {
+        payload["failResumeMessage"] = failResumeMessage
+      }
+      let data = try JSONSerialization.data(
+        withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+      try data.write(
+        to: fixtureDir.appendingPathComponent("transfer_fixture.json", isDirectory: false),
+        options: .atomic)
+    }
+
+    func openFiles(in app: XCUIApplication) {
+      XCTAssertTrue(app.buttons["phone-account-button"].firstMatch.waitForExistence(timeout: 15))
+      selectTab("Library", in: app)
+      let filesRow = app.staticTexts["Files"].firstMatch
+      XCTAssertTrue(filesRow.waitForExistence(timeout: 10))
+      filesRow.tap()
+      XCTAssertTrue(app.navigationBars["Files"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func ensureButtonHittable(_ button: XCUIElement, in strip: XCUIElement) {
+      if button.exists && button.isHittable { return }
+      let scroll = strip.scrollViews.firstMatch
+      let container = scroll.exists ? scroll : strip
+      for _ in 0..<5 where !button.isHittable { container.swipeUp() }
+      for _ in 0..<5 where !button.isHittable { container.swipeDown() }
+    }
+
+    let forbiddenSubstrings = [
+      "/Users", "alice", ".foundation", "source_ui_", "sk-live-secret", "hunter2pass",
+      "/var/mobile", "9F2A-SECRET", "Application Support", "FoundationMobile",
+      "relay.fdn.local", "topsecretpw", "tok_998877", "abcd1234", "AIzaSyTestKey",
+      "/private/var", "Secret", "ghp_1234567890",
+      "Quarterly", "Plans", "Plans/notes.txt", "/notes.txt",
+      "Bearer", "abc123", "xy9",
+      "Basic demo", "Basic", "Negotiate", "demo9",
+    ]
+
+    func assertNoSecretsOrPrivatePaths(in app: XCUIApplication) {
+      let tree = app.debugDescription.replacingOccurrences(of: "Basic Plan.pdf", with: "")
+      for secret in forbiddenSubstrings {
+        XCTAssertFalse(tree.contains(secret), "Leaked private path or credential \(secret) in UI")
+      }
+    }
+
+    func ensureFileVisible(_ element: XCUIElement, in app: XCUIApplication) {
+      if element.exists && element.isHittable { return }
+      for _ in 0..<4 where !(element.exists && element.isHittable) {
+        app.swipeUp()
+      }
+      for _ in 0..<4 where !(element.exists && element.isHittable) {
+        app.swipeDown()
+      }
+    }
+
+    // 1. Launch in AI mode (disabled manual writes) and check same-name direction, VoiceOver labels,
+    //    absent reason, long text truncation/bounds, and spaced-path/credential sanitization.
+    try writeControl(mode: "ai", failResumeMessage: nil)
+
+    let app = XCUIApplication()
+    app.launchArguments = ["--transfer-fixture"]
+    app.launchEnvironment["FDN_TRANSFER_FIXTURE_DIR"] = fixtureDir.path
+    app.launch()
+    defer { app.terminate() }
+
+    openFiles(in: app)
+
+    let strip = app.descendants(matching: .any)["phone-files-interrupted-transfers-strip"]
+      .firstMatch
+    XCTAssertTrue(strip.waitForExistence(timeout: 10))
+
+    let disabledNotice = app.descendants(matching: .any)["interrupted-transfers-disabled-notice"]
+      .firstMatch
+    XCTAssertTrue(disabledNotice.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      disabledNotice.label.contains("Switch to manual mode to reconcile interrupted transfers."),
+      disabledNotice.label)
+
+    let uploadSummary = app.descendants(matching: .any)["interrupted-transfer-summary-\(uploadID)"]
+      .firstMatch
+    let downloadSummary = app.descendants(matching: .any)[
+      "interrupted-transfer-summary-\(downloadID)"
+    ].firstMatch
+    let absentSummary = app.descendants(matching: .any)["interrupted-transfer-summary-\(absentID)"]
+      .firstMatch
+    let longSummary = app.descendants(matching: .any)["interrupted-transfer-summary-\(longID)"]
+      .firstMatch
+    let spacedSummary = app.descendants(matching: .any)["interrupted-transfer-summary-\(spacedID)"]
+      .firstMatch
+    let shortBearerSummary = app.descendants(matching: .any)[
+      "interrupted-transfer-summary-\(shortBearerID)"
+    ].firstMatch
+    let credDeclSummary = app.descendants(matching: .any)[
+      "interrupted-transfer-summary-\(credDeclID)"
+    ].firstMatch
+    let credFileSummary = app.descendants(matching: .any)[
+      "interrupted-transfer-summary-\(credFileID)"
+    ].firstMatch
+
+    XCTAssertTrue(uploadSummary.waitForExistence(timeout: 5))
+    XCTAssertTrue(downloadSummary.exists)
+    XCTAssertTrue(absentSummary.exists)
+    XCTAssertTrue(longSummary.exists)
+    XCTAssertTrue(spacedSummary.exists)
+    XCTAssertTrue(shortBearerSummary.exists)
+    XCTAssertTrue(credDeclSummary.exists)
+    XCTAssertTrue(credFileSummary.exists)
+
+    XCTAssertEqual(
+      uploadSummary.label,
+      "Interrupted upload, quarterly-report.pdf. Connection or relay error interrupted the transfer; private details hidden."
+    )
+    XCTAssertEqual(
+      downloadSummary.label,
+      "Interrupted download, quarterly-report.pdf. Transfer verification or receipt check failed; local details hidden."
+    )
+    XCTAssertNotEqual(uploadSummary.label, downloadSummary.label)
+
+    XCTAssertEqual(
+      spacedSummary.label,
+      "Interrupted upload, sync-manifest.json. Transfer failed; diagnostic details hidden to protect private paths or credentials."
+    )
+    XCTAssertEqual(
+      shortBearerSummary.label,
+      "Interrupted download, audit-summary.txt. Connection or relay error interrupted the transfer; private details hidden."
+    )
+    XCTAssertFalse(shortBearerSummary.label.contains("Bearer"), shortBearerSummary.label)
+    XCTAssertFalse(shortBearerSummary.label.contains("abc123"), shortBearerSummary.label)
+    for label in [uploadSummary.label, downloadSummary.label, spacedSummary.label] {
+      XCTAssertFalse(label.contains("notes.txt"), label)
+      XCTAssertFalse(label.contains("Plans/notes.txt"), label)
+      XCTAssertFalse(label.contains("Quarterly"), label)
+      XCTAssertFalse(label.contains("Plans"), label)
+    }
+
+    XCTAssertEqual(
+      absentSummary.label,
+      "Interrupted download, field-notes.txt. Interrupted before completion; no failure reason recorded."
+    )
+    XCTAssertEqual(
+      credDeclSummary.label,
+      "Interrupted upload, Unnamed file. Transfer source does not identify retained private content."
+    )
+    XCTAssertEqual(
+      credFileSummary.label,
+      "Interrupted download, Unnamed file. Interrupted before completion; no failure reason recorded."
+    )
+    XCTAssertFalse(credDeclSummary.label.contains("Basic"), credDeclSummary.label)
+    XCTAssertFalse(credFileSummary.label.contains("Negotiate"), credFileSummary.label)
+    XCTAssertTrue(app.staticTexts["Unnamed file"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Basic demo"].exists)
+    XCTAssertFalse(app.staticTexts["Negotiate demo9"].exists)
+
+    XCTAssertTrue(
+      longSummary.label.hasPrefix("Interrupted upload, extremely_long_"), longSummary.label)
+    XCTAssertTrue(longSummary.label.contains("…"), longSummary.label)
+    XCTAssertTrue(longSummary.label.contains(".pdf."), longSummary.label)
+    XCTAssertTrue(longSummary.label.contains("bytes/offset"), longSummary.label)
+    XCTAssertTrue(longSummary.label.contains("HTTP/1.1"), longSummary.label)
+    XCTAssertTrue(longSummary.label.hasSuffix("…"), longSummary.label)
+
+    let uploadButton = app.buttons["interrupted-transfer-reconcile-\(uploadID)"].firstMatch
+    let downloadButton = app.buttons["interrupted-transfer-reconcile-\(downloadID)"].firstMatch
+    let absentButton = app.buttons["interrupted-transfer-reconcile-\(absentID)"].firstMatch
+    let longButton = app.buttons["interrupted-transfer-reconcile-\(longID)"].firstMatch
+    let spacedButton = app.buttons["interrupted-transfer-reconcile-\(spacedID)"].firstMatch
+    let shortBearerButton = app.buttons["interrupted-transfer-reconcile-\(shortBearerID)"]
+      .firstMatch
+    let credDeclButton = app.buttons["interrupted-transfer-reconcile-\(credDeclID)"].firstMatch
+    let credFileButton = app.buttons["interrupted-transfer-reconcile-\(credFileID)"].firstMatch
+
+    XCTAssertEqual(uploadButton.label, "Reconcile upload for quarterly-report.pdf")
+    XCTAssertEqual(downloadButton.label, "Reconcile download for quarterly-report.pdf")
+    XCTAssertEqual(absentButton.label, "Reconcile download for field-notes.txt")
+    XCTAssertEqual(spacedButton.label, "Reconcile upload for sync-manifest.json")
+    XCTAssertEqual(shortBearerButton.label, "Reconcile download for audit-summary.txt")
+    XCTAssertEqual(credDeclButton.label, "Reconcile upload for Unnamed file")
+    XCTAssertEqual(credFileButton.label, "Reconcile download for Unnamed file")
+    XCTAssertTrue(longButton.label.hasPrefix("Reconcile upload for extremely_long_"))
+    XCTAssertTrue(longButton.label.hasSuffix(".pdf"))
+
+    for button in [
+      uploadButton, downloadButton, absentButton, longButton, spacedButton, shortBearerButton,
+      credDeclButton, credFileButton,
+    ] {
+      XCTAssertFalse(button.isEnabled, "Reconcile must be disabled when manual writes are off.")
+    }
+
+    let windowFrame = app.windows.firstMatch.frame
+    XCTAssertGreaterThanOrEqual(longButton.frame.minX, windowFrame.minX)
+    XCTAssertLessThanOrEqual(longButton.frame.maxX, windowFrame.maxX)
+    XCTAssertGreaterThanOrEqual(longButton.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(longButton.frame.height, 44)
+
+    assertNoSecretsOrPrivatePaths(in: app)
+    capture("Files recovery strip - disabled writes and VoiceOver labels", app: app)
+
+    ensureButtonHittable(credFileButton, in: strip)
+    XCTAssertGreaterThan(credDeclSummary.frame.height, 0)
+    XCTAssertGreaterThan(credFileSummary.frame.height, 0)
+    capture("Files recovery strip - credential filename fallback", app: app)
+
+    // 2. Relaunch in manual mode with simulated credential-only and spaced-path retry failures.
+    try writeControl(
+      mode: "manual",
+      failResumeMessage: "Relay rejected Bearer abc123"
+    )
+    app.terminate()
+    app.launch()
+    openFiles(in: app)
+    XCTAssertTrue(strip.waitForExistence(timeout: 10))
+    XCTAssertFalse(disabledNotice.exists)
+
+    for button in [
+      uploadButton, downloadButton, absentButton, longButton, spacedButton, shortBearerButton,
+      credDeclButton, credFileButton,
+    ] {
+      XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    }
+
+    ensureButtonHittable(absentButton, in: strip)
+    absentButton.tap()
+
+    let errorBanner = app.descendants(matching: .any)["phone-files-error-banner"].firstMatch
+    XCTAssertTrue(errorBanner.waitForExistence(timeout: 5))
+    XCTAssertTrue(
+      errorBanner.label.contains(
+        "Connection or relay error interrupted the transfer; private details hidden."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Bearer"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("abc123"), errorBanner.label)
+    XCTAssertEqual(
+      absentSummary.label,
+      "Interrupted download, field-notes.txt. Connection or relay error interrupted the transfer; private details hidden."
+    )
+    XCTAssertFalse(absentSummary.label.contains("Bearer"), absentSummary.label)
+    XCTAssertFalse(absentSummary.label.contains("abc123"), absentSummary.label)
+
+    // Test an unclassified credential-only retry failure without paths hitting the safe fallback on banner & row.
+    try writeControl(
+      mode: "manual",
+      failResumeCode: "internal",
+      failResumeMessage: "Rejected Bearer xy9"
+    )
+    ensureButtonHittable(shortBearerButton, in: strip)
+    shortBearerButton.tap()
+    let expectedShortBearerFallback =
+      "Interrupted download, audit-summary.txt. Transfer failed; diagnostic details hidden to protect private paths or credentials."
+    XCTAssertTrue(
+      shortBearerSummary.wait(for: \.label, toEqual: expectedShortBearerFallback, timeout: 5),
+      shortBearerSummary.label)
+    XCTAssertTrue(
+      errorBanner.label.contains(
+        "Transfer failed; diagnostic details hidden to protect private paths or credentials."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Bearer"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("xy9"), errorBanner.label)
+    XCTAssertFalse(shortBearerSummary.label.contains("xy9"), shortBearerSummary.label)
+
+    // Also verify categorized and unclassified spaced-path retry failures remain hidden on banner & row.
+    try writeControl(
+      mode: "manual",
+      failResumeMessage:
+        "Relay write failed for /private/var/mobile/Quarterly Plans/notes.txt with token=ghp_1234567890abcdef1234567890"
+    )
+    ensureButtonHittable(downloadButton, in: strip)
+    downloadButton.tap()
+    let expectedDownloadRelay =
+      "Interrupted download, quarterly-report.pdf. Connection or relay error interrupted the transfer; private details hidden."
+    XCTAssertTrue(
+      downloadSummary.wait(for: \.label, toEqual: expectedDownloadRelay, timeout: 5),
+      downloadSummary.label)
+    XCTAssertTrue(
+      errorBanner.label.contains(
+        "Connection or relay error interrupted the transfer; private details hidden."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Plans/notes.txt"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Plans"), errorBanner.label)
+
+    try writeControl(
+      mode: "manual",
+      failResumeCode: "internal",
+      failResumeMessage: "Unexpected failure on /private/var/mobile/Quarterly Plans/notes.txt"
+    )
+    ensureButtonHittable(uploadButton, in: strip)
+    uploadButton.tap()
+    let expectedFallbackPrefix =
+      "Interrupted upload, quarterly-report.pdf. Transfer failed; diagnostic details hidden to protect private paths or credentials."
+    XCTAssertTrue(
+      uploadSummary.wait(for: \.label, toEqual: expectedFallbackPrefix, timeout: 5),
+      uploadSummary.label)
+    XCTAssertTrue(
+      errorBanner.label.contains(
+        "Transfer failed; diagnostic details hidden to protect private paths or credentials."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
+    XCTAssertFalse(uploadSummary.label.contains("notes.txt"), uploadSummary.label)
+
+    // All 8 interrupted transfers remain retained after retry failures.
+    for id in [
+      shortBearerID, longID, absentID, uploadID, downloadID, spacedID, credDeclID, credFileID,
+    ] {
+      XCTAssertTrue(
+        app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch.exists)
+    }
+    assertNoSecretsOrPrivatePaths(in: app)
+    capture("Files recovery strip - sanitized retry failure", app: app)
+
+    // 3. Clear the simulated failure and verify reconciling all 8 journals clears the strip.
+    try writeControl(mode: "manual", failResumeMessage: nil)
+
+    for id in [
+      shortBearerID, longID, absentID, uploadID, downloadID, spacedID, credDeclID, credFileID,
+    ] {
+      let row = app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch
+      let button = app.buttons["interrupted-transfer-reconcile-\(id)"].firstMatch
+      ensureButtonHittable(button, in: strip)
+      XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+      button.tap()
+      XCTAssertTrue(row.wait(for: \.exists, toEqual: false, timeout: 10))
+    }
+
+    XCTAssertTrue(strip.wait(for: \.exists, toEqual: false, timeout: 5))
+    XCTAssertFalse(errorBanner.exists)
+    XCTAssertTrue(app.staticTexts["quarterly-report.pdf"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["audit-summary.txt"].firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["field-notes.txt"].firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["sync-manifest.json"].firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["Unnamed file"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Basic demo"].exists)
+    XCTAssertFalse(app.staticTexts["Negotiate demo9"].exists)
+    assertNoSecretsOrPrivatePaths(in: app)
+    capture("Files recovery strip - cleared after reconciliation", app: app)
+
+    // 4. Verify ordinary spaced "Basic Plan.pdf" is preserved, long filenames differing only in the
+    //    middle remain findable by search, and actions/delete prompts distinguish the exact file.
+    let basicPlanButton = app.buttons["phone-file-item-\(basicPlanFileID)"].firstMatch
+    let invoiceButton = app.buttons["phone-file-item-\(invoiceFileID)"].firstMatch
+    let receiptButton = app.buttons["phone-file-item-\(receiptFileID)"].firstMatch
+
+    ensureFileVisible(basicPlanButton, in: app)
+    XCTAssertTrue(basicPlanButton.exists)
+    XCTAssertTrue(app.staticTexts["Basic Plan.pdf"].firstMatch.exists)
+
+    ensureFileVisible(invoiceButton, in: app)
+    XCTAssertTrue(invoiceButton.exists)
+    XCTAssertTrue(invoiceButton.label.contains("invoice"), invoiceButton.label)
+    XCTAssertFalse(invoiceButton.label.contains("receipt"), invoiceButton.label)
+
+    ensureFileVisible(receiptButton, in: app)
+    XCTAssertTrue(receiptButton.exists)
+    XCTAssertTrue(receiptButton.label.contains("receipt"), receiptButton.label)
+    XCTAssertFalse(receiptButton.label.contains("invoice"), receiptButton.label)
+
+    let namedSearchField = app.searchFields["Search shared files"].firstMatch
+    let searchField = namedSearchField.exists ? namedSearchField : app.searchFields.firstMatch
+    if !searchField.exists || !searchField.isHittable {
+      for _ in 0..<3 where !(searchField.exists && searchField.isHittable) { app.swipeDown() }
+    }
+    XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+    searchField.tap()
+    searchField.typeText("invoice")
+    if app.keyboards.buttons["Search"].exists {
+      app.keyboards.buttons["Search"].tap()
+    }
+
+    XCTAssertTrue(invoiceButton.waitForExistence(timeout: 5))
+    XCTAssertTrue(receiptButton.wait(for: \.exists, toEqual: false, timeout: 5))
+    XCTAssertFalse(app.staticTexts["No matching files"].exists)
+    capture("Files long-filename middle-word search match", app: app)
+
+    invoiceButton.tap()
+    XCTAssertTrue(app.navigationBars["File Info"].firstMatch.waitForExistence(timeout: 5))
+    let inspectorTitle = app.staticTexts["phone-file-inspector-title"].firstMatch
+    XCTAssertTrue(inspectorTitle.waitForExistence(timeout: 5))
+    XCTAssertEqual(inspectorTitle.label, longInvoiceName)
+
+    let inspectorDelete = app.buttons["phone-file-inspector-delete"].firstMatch
+    for _ in 0..<3 where !inspectorDelete.isHittable { app.swipeUp() }
+    XCTAssertTrue(inspectorDelete.waitForExistence(timeout: 5))
+    inspectorDelete.tap()
+
+    let confirmInvoiceDelete = app.buttons["Delete \"\(longInvoiceName)\""].firstMatch
+    XCTAssertTrue(confirmInvoiceDelete.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Delete \"\(longReceiptName)\""].exists)
+    capture("Files distinct full-name delete confirmation", app: app)
+    confirmInvoiceDelete.tap()
+
+    XCTAssertTrue(invoiceButton.wait(for: \.exists, toEqual: false, timeout: 10))
+
+    let clearText = searchField.buttons["Clear text"].firstMatch
+    let cancelSearch = app.buttons["Cancel"].firstMatch
+    if !clearText.isHittable && !cancelSearch.isHittable {
+      searchField.tap()
+    }
+    if clearText.waitForExistence(timeout: 2) && clearText.isHittable {
+      clearText.tap()
+    }
+    if cancelSearch.exists && cancelSearch.isHittable {
+      cancelSearch.tap()
+    }
+
+    ensureFileVisible(receiptButton, in: app)
+    XCTAssertTrue(receiptButton.waitForExistence(timeout: 5))
+    XCTAssertFalse(invoiceButton.exists)
+    ensureFileVisible(basicPlanButton, in: app)
+    XCTAssertTrue(app.staticTexts["Basic Plan.pdf"].firstMatch.exists)
+    assertNoSecretsOrPrivatePaths(in: app)
+    capture("Files after deleting matched long-name invoice file", app: app)
+  }
+
+  @MainActor
   func testPreviewNavigationThreadingWorklogsAndDirtyCancellation() throws {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]

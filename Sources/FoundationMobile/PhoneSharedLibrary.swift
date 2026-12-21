@@ -9,6 +9,7 @@
     @State private var kind = ""
     @State private var archived = false
     @State private var failure: String?
+    @State private var retryFailures: [String: String] = [:]
     private var model: AppModel { session.model }
     private var query: ReadQuery {
       files
@@ -32,23 +33,55 @@
               request: .init(.publicationCreate))
           }
         }
-        if let failure { PhoneError(text: failure) }
+        if let failure {
+          PhoneError(text: InterruptedTransferPresentation.sanitizeErrorText(failure))
+        }
         if files {
           Section("Upload") {
             FileUploadPanel(model: model) { _ in Task { await model.load(query, reset: true) } }
           }
-          if !model.transferJournals.filter({ !$0.complete }).isEmpty {
+          let incomplete = InterruptedTransferPresentation.sorted(journals: model.transferJournals)
+          if !incomplete.isEmpty {
             Section("Interrupted transfers") {
-              ForEach(model.transferJournals.filter { !$0.complete }) { journal in
-                Text(journal.declaration["name"]?.string ?? "Transfer")
-                if let failure = journal.failure { PhoneError(text: failure) }
+              ForEach(incomplete) { journal in
+                let presentation = InterruptedTransferPresentation(
+                  journal: journal, retryFailureOverride: retryFailures[journal.id])
+                VStack(alignment: .leading, spacing: 6) {
+                  HStack(spacing: 6) {
+                    Label(
+                      presentation.direction.badgeTitle,
+                      systemImage: presentation.direction.symbolName
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    Text(presentation.fileName).font(.subheadline.weight(.semibold))
+                  }
+                  Text(presentation.reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isStaticText)
+                .accessibilityLabel(presentation.accessibilitySummaryLabel)
                 Button("Reconcile original transfer") {
                   Task {
-                    do { try await model.resumeTransfer(journal) } catch {
-                      failure = error.localizedDescription
+                    failure = nil
+                    retryFailures.removeValue(forKey: journal.id)
+                    do {
+                      try await model.resumeTransfer(journal)
+                      retryFailures.removeValue(forKey: journal.id)
+                      failure = nil
+                      await model.load(query, reset: true)
+                    } catch {
+                      let safe = InterruptedTransferPresentation.sanitizeErrorText(
+                        error.localizedDescription)
+                      retryFailures[journal.id] = safe
+                      failure = safe
                     }
                   }
-                }.disabled(!session.manualAvailable || model.writing)
+                }
+                .disabled(!session.manualAvailable || model.writing || session.preview)
+                .accessibilityLabel(presentation.reconcileAccessibilityLabel)
               }
             }
           }
@@ -63,9 +96,17 @@
           }
           PhoneIdentifiedRecords(values: visibleItems, kind: query.kind) { item in
             VStack(alignment: .leading, spacing: 14) {
-              EntityText(item[files ? "name" : "title"]?.string ?? "Record").font(.headline)
+              let recordTitle =
+                files
+                ? InterruptedTransferPresentation.sanitizeFullFileNameString(
+                  item["name"]?.string ?? "")
+                : (item["title"]?.string ?? "Record")
+              EntityText(recordTitle).font(.headline)
               if files {
-                SharedFileActions(model: model, file: item)
+                SharedFileActions(
+                  model: model,
+                  file: InterruptedTransferPresentation.redactedFileRecordForDisplay(item)
+                )
               } else {
                 Text(
                   "\(item["kind"]?.string ?? "") / \(item["scope"]?.string ?? "") / team-readable"
@@ -84,7 +125,11 @@
                       .init(.publicationVersions, id: id), title: "Publication versions"))
                 }
               }
-              PhoneRecord(value: item, title: "Hash, version and provenance")
+              PhoneRecord(
+                value: files
+                  ? InterruptedTransferPresentation.redactedFileRecordForDisplay(item) : item,
+                title: "Hash, version and provenance"
+              )
             }.padding(.vertical, 8)
           }
           PhonePager(model: model, query: query)
@@ -95,7 +140,11 @@
         model.activeQueries = [query]
         await model.load(query)
         if files {
-          do { try await model.refreshTransfers() } catch { failure = error.localizedDescription }
+          do {
+            try await model.refreshTransfers()
+          } catch {
+            failure = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
+          }
         }
       }
     }
