@@ -48,8 +48,9 @@
             .disabled(!session.model.connected || session.busy)
         }
         if !session.preview {
-          Section("Prepare independent phone keys") {
+          Section(session.deviceCopy.prepareKeysSectionTitle) {
             TextField("Device name", text: $session.deviceName)
+              .accessibilityIdentifier("setup-device-name")
             Button("Prepare signed public request") { Task { await session.prepareIdentity() } }
               .disabled(session.busy || session.model.connected || !session.foreground)
             if session.publicRequest != nil {

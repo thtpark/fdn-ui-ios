@@ -75,7 +75,13 @@ struct MobileScreen: Equatable {
 
 @MainActor @Observable
 final class MobileNavigation {
+  let deviceIdiom: MobileDeviceIdiom
+  var deviceCopy: MobileDeviceCopy { MobileDeviceCopy(idiom: deviceIdiom) }
   var tab = MobileTab.tasks
+
+  init(deviceIdiom: MobileDeviceIdiom? = nil) {
+    self.deviceIdiom = deviceIdiom ?? MobileDeviceIdiom.current
+  }
   var paths: [MobileTab: [MobileDestination]] = [:]
   var showingAccount = false
   var taskFilters = TaskFilters()
@@ -182,7 +188,9 @@ final class MobileNavigation {
       paths[.library] = [.records(ReadQuery(.events), title: "Shared activity")]
     case .knowledge:
       tab = .library
-      paths[.library] = [.records(ReadQuery(.knowledge), title: "Private to this iPhone")]
+      paths[.library] = [
+        .records(ReadQuery(.knowledge), title: deviceCopy.privateKnowledgeTitle)
+      ]
     case .devices:
       tab = .library
       paths[.library] = [.records(ReadQuery(.devices), title: "Founder devices")]
