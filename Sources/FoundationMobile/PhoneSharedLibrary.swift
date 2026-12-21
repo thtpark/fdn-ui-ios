@@ -87,13 +87,9 @@
           }
         }
         PhoneResource(state: model.resource(query)) { _ in
-          let visibleItems = model.resource(query).items
-            .filter { item in
-              files ? SharedFileItem.isUserSharedFile(item) : (item["kind"]?.string != "file")
-            }
-            .map { item in
-              files ? InterruptedTransferPresentation.sanitizeFileRecord(item) : item
-            }
+          let visibleItems = model.resource(query).items.filter { item in
+            files ? SharedFileItem.isUserSharedFile(item) : (item["kind"]?.string != "file")
+          }
           if visibleItems.isEmpty {
             Text(files ? "No files in this page." : "No publications in this page.")
               .foregroundStyle(.secondary)
@@ -102,12 +98,15 @@
             VStack(alignment: .leading, spacing: 14) {
               let recordTitle =
                 files
-                ? InterruptedTransferPresentation.sanitizeFileNameString(
+                ? InterruptedTransferPresentation.sanitizeFullFileNameString(
                   item["name"]?.string ?? "")
                 : (item["title"]?.string ?? "Record")
               EntityText(recordTitle).font(.headline)
               if files {
-                SharedFileActions(model: model, file: item)
+                SharedFileActions(
+                  model: model,
+                  file: InterruptedTransferPresentation.redactedFileRecordForDisplay(item)
+                )
               } else {
                 Text(
                   "\(item["kind"]?.string ?? "") / \(item["scope"]?.string ?? "") / team-readable"
@@ -126,7 +125,11 @@
                       .init(.publicationVersions, id: id), title: "Publication versions"))
                 }
               }
-              PhoneRecord(value: item, title: "Hash, version and provenance")
+              PhoneRecord(
+                value: files
+                  ? InterruptedTransferPresentation.redactedFileRecordForDisplay(item) : item,
+                title: "Hash, version and provenance"
+              )
             }.padding(.vertical, 8)
           }
           PhonePager(model: model, query: query)

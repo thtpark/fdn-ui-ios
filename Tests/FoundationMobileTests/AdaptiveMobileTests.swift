@@ -1767,6 +1767,11 @@ struct AdaptiveMobileTests {
         "Transfer source does not identify retained private content."
       ).text == "Transfer source does not identify retained private content.")
     #expect(
+      InterruptedTransferPresentation.sanitizeFileNameString("Basic Plan.pdf") == "Basic Plan.pdf")
+    #expect(
+      InterruptedTransferPresentation.sanitizeFullFileNameString("Basic Plan.pdf")
+        == "Basic Plan.pdf")
+    #expect(
       InterruptedTransferPresentation.sanitizeFileNameString("basic-overview.pdf")
         == "basic-overview.pdf")
     #expect(
@@ -1787,8 +1792,11 @@ struct AdaptiveMobileTests {
 
     let syntheticCredentialNames = [
       "Basic demo",
+      "Basic Demo",
       "basic demo",
+      "Basic demo.pdf",
       "Basic YTpi",
+      "Basic YTpi.pdf",
       "Basic:demo",
       "Basic=YTpi",
       "Basic%20demo",
@@ -1812,6 +1820,7 @@ struct AdaptiveMobileTests {
       "NTLM TlRMTVNTUA==",
       "AWS4-HMAC-SHA256 sig",
       "Authorization: Basic YTpi",
+      "Authorization: Basic Plan.pdf",
       "Authorization x1",
       "password_export.txt",
       "secret_notes.pdf",
@@ -1833,9 +1842,12 @@ struct AdaptiveMobileTests {
 
     for (idx, syntheticName) in syntheticCredentialNames.enumerated() {
       #expect(
+        InterruptedTransferPresentation.sanitizeFullFileNameString(syntheticName) == "Unnamed file",
+        "Expected Unnamed file full safe name for \(syntheticName)")
+      #expect(
         InterruptedTransferPresentation.sanitizeFileNameString(syntheticName) == "Unnamed file",
         "Expected Unnamed file for \(syntheticName)")
-      let sanitizedRecord = InterruptedTransferPresentation.sanitizeFileRecord(
+      let sanitizedRecord = InterruptedTransferPresentation.redactedFileRecordForDisplay(
         .object([
           "id": .string("file_0123456789abcdef0123456789abcdef"),
           "name": .string(syntheticName),
@@ -1925,6 +1937,11 @@ struct AdaptiveMobileTests {
     let ordinaryCases: [(input: String, expected: String)] = [
       ("quarterly-report.pdf", "quarterly-report.pdf"),
       ("/Users/alice/Private/quarterly-report.pdf", "quarterly-report.pdf"),
+      ("Basic Plan.pdf", "Basic Plan.pdf"),
+      ("/Users/alice/Private/Basic Plan.pdf", "Basic Plan.pdf"),
+      ("Basic Plan (2026).pdf", "Basic Plan (2026).pdf"),
+      ("Basic Plan 2.pdf", "Basic Plan 2.pdf"),
+      ("Basic Plan (1).pdf", "Basic Plan (1).pdf"),
       ("field-notes.txt", "field-notes.txt"),
       ("Project Notes (2026).docx", "Project Notes (2026).docx"),
       ("weekly-digest.pdf", "weekly-digest.pdf"),
@@ -1956,6 +1973,197 @@ struct AdaptiveMobileTests {
       #expect(InterruptedTransferPresentation(journal: declJournal).fileName == item.expected)
       #expect(InterruptedTransferPresentation(journal: fileJournal).fileName == item.expected)
     }
+  }
+
+  @Test
+  func
+    fileLibraryPreservesOriginalRecordFullSafeSearchAndDistinctDeletePromptsWhileAbbreviatingCompactDisplay()
+    async throws
+  {
+    let fixtureRoot = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+    let appRoot = fixtureRoot.appendingPathComponent("AppRoot", isDirectory: true)
+    let controlURL = fixtureRoot.appendingPathComponent("transfer_fixture.json", isDirectory: false)
+
+    let invoiceName =
+      String(repeating: "a", count: 60) + "invoice" + String(repeating: "b", count: 40) + ".pdf"
+    let receiptName =
+      String(repeating: "a", count: 60) + "receipt" + String(repeating: "b", count: 40) + ".pdf"
+    let invoiceID = "file_d0710000000000000000000000000091"
+    let receiptID = "file_d0710000000000000000000000000092"
+    let basicPlanID = "file_d0710000000000000000000000000093"
+    let credFileID = "file_d0710000000000000000000000000094"
+
+    // 1. Compact display abbreviates both 111-character names to the same <=96-char head…tail string,
+    //    while full safe sanitization preserves their complete untruncated names and redacts credentials.
+    #expect(InterruptedTransferPresentation.sanitizeFullFileNameString(invoiceName) == invoiceName)
+    #expect(InterruptedTransferPresentation.sanitizeFullFileNameString(receiptName) == receiptName)
+    let compactInvoice = InterruptedTransferPresentation.sanitizeFileNameString(invoiceName)
+    let compactReceipt = InterruptedTransferPresentation.sanitizeFileNameString(receiptName)
+    #expect(compactInvoice == compactReceipt)
+    #expect(compactInvoice.count <= InterruptedTransferPresentation.maxFileNameCharacters)
+    #expect(compactInvoice.contains("…"))
+    #expect(!compactInvoice.contains("invoice"))
+    #expect(!compactReceipt.contains("receipt"))
+
+    let control = TransferFixtureControl(
+      mode: "manual",
+      failResumeMessage: nil,
+      seedJournals: [],
+      seedFiles: [
+        .init(
+          id: receiptID,
+          name: receiptName,
+          mediaType: "application/pdf",
+          contentUTF8: "receipt-disposable-fixture"
+        ),
+        .init(
+          id: invoiceID,
+          name: invoiceName,
+          mediaType: "application/pdf",
+          contentUTF8: "invoice-disposable-fixture"
+        ),
+        .init(
+          id: basicPlanID,
+          name: "Basic Plan.pdf",
+          mediaType: "application/pdf",
+          contentUTF8: "basic-plan-disposable-fixture"
+        ),
+        .init(
+          id: credFileID,
+          name: "Basic demo",
+          mediaType: "text/plain",
+          contentUTF8: "credential-name-disposable-fixture"
+        ),
+      ]
+    )
+    try JSONEncoder().encode(control).write(to: controlURL, options: .atomic)
+
+    let cli = TransferRecoveryFixtureCLI(directory: fixtureRoot)
+    let settings = ConnectionSettings(
+      executable: "/embedded/FoundationRuntime",
+      configuration: appRoot.appendingPathComponent("Runtime/config.json").path)
+    let store = PrivateStore(root: appRoot.appendingPathComponent("Drafts", isDirectory: true))
+    try await TransferRecoveryFixtureCLI.seedStoreIfNeeded(
+      store: store, settings: settings, directory: fixtureRoot)
+
+    let session = MobileSession(transferFixture: true, root: appRoot, client: cli)
+    await session.activate()
+    let filesQuery = ReadQuery(.files)
+    await session.model.load(filesQuery)
+    let rawItems = session.model.resource(filesQuery).items
+    let allLoaded = SharedFileItem.items(from: rawItems)
+    #expect(allLoaded.count == 4)
+
+    // 2. Loaded records and filtered items keep exact original records for operations.
+    let invoiceSearchMatches = InterruptedTransferPresentation.filteredFileItems(
+      from: allLoaded,
+      search: "invoice",
+      actorID: session.model.actor?.id,
+      nameFor: session.model.name(for:)
+    )
+    #expect(invoiceSearchMatches.map(\.id) == [invoiceID])
+    let matchedInvoice = try #require(invoiceSearchMatches.first)
+    #expect(matchedInvoice.name == invoiceName)
+    #expect(matchedInvoice.raw["name"]?.string == invoiceName)
+
+    let receiptSearchMatches = InterruptedTransferPresentation.filteredFileItems(
+      from: allLoaded,
+      search: "receipt",
+      actorID: session.model.actor?.id,
+      nameFor: session.model.name(for:)
+    )
+    #expect(receiptSearchMatches.map(\.id) == [receiptID])
+    let matchedReceipt = try #require(receiptSearchMatches.first)
+    #expect(matchedReceipt.name == receiptName)
+    #expect(matchedReceipt.raw["name"]?.string == receiptName)
+
+    // Ordinary spaced "Basic Plan.pdf" is findable, whereas credential-bearing "Basic demo" is not exposed via search.
+    let basicSearchMatches = InterruptedTransferPresentation.filteredFileItems(
+      from: allLoaded,
+      search: "Basic",
+      actorID: session.model.actor?.id,
+      nameFor: session.model.name(for:)
+    )
+    #expect(basicSearchMatches.map(\.id) == [basicPlanID])
+    let demoSearchMatches = InterruptedTransferPresentation.filteredFileItems(
+      from: allLoaded,
+      search: "demo",
+      actorID: session.model.actor?.id,
+      nameFor: session.model.name(for:)
+    )
+    #expect(demoSearchMatches.isEmpty)
+    let unnamedSearchMatches = InterruptedTransferPresentation.filteredFileItems(
+      from: allLoaded,
+      search: "Unnamed file",
+      actorID: session.model.actor?.id,
+      nameFor: session.model.name(for:)
+    )
+    #expect(unnamedSearchMatches.map(\.id) == [credFileID])
+    #expect(unnamedSearchMatches.first?.raw["name"]?.string == "Basic demo")
+
+    // Name sorting distinguishes the two long filenames by their full middle words ("invoice" < "receipt").
+    let sortedByName = InterruptedTransferPresentation.filteredFileItems(
+      from: allLoaded,
+      sort: .name,
+      ascending: true,
+      actorID: session.model.actor?.id,
+      nameFor: session.model.name(for:)
+    )
+    #expect(sortedByName.map(\.id) == [invoiceID, receiptID, basicPlanID, credFileID])
+
+    // 3. Delete confirmation prompts retain full safe names (distinguishing invoice vs receipt) while redacting credentials.
+    let invoiceDeleteTitle = InterruptedTransferPresentation.deleteConfirmationButtonTitle(
+      for: matchedInvoice)
+    let receiptDeleteTitle = InterruptedTransferPresentation.deleteConfirmationButtonTitle(
+      for: matchedReceipt)
+    let invoiceDeleteMessage = InterruptedTransferPresentation.deleteConfirmationMessage(
+      for: matchedInvoice)
+    let receiptDeleteMessage = InterruptedTransferPresentation.deleteConfirmationMessage(
+      for: matchedReceipt)
+    #expect(invoiceDeleteTitle != receiptDeleteTitle)
+    #expect(invoiceDeleteMessage != receiptDeleteMessage)
+    #expect(invoiceDeleteTitle == "Delete \"\(invoiceName)\"")
+    #expect(receiptDeleteTitle == "Delete \"\(receiptName)\"")
+    #expect(invoiceDeleteMessage.contains("invoice"))
+    #expect(!invoiceDeleteMessage.contains("…"))
+    #expect(receiptDeleteMessage.contains("receipt"))
+    #expect(!receiptDeleteMessage.contains("…"))
+
+    let credItem = try #require(unnamedSearchMatches.first)
+    #expect(
+      InterruptedTransferPresentation.deleteConfirmationButtonTitle(for: credItem)
+        == "Delete \"Unnamed file\"")
+    #expect(
+      !InterruptedTransferPresentation.deleteConfirmationMessage(for: credItem).contains("Basic"))
+
+    // 4. Downloading and deleting use the exact original records without metadata-mismatch errors
+    //    and mutate only the targeted record while leaving sibling long-name files intact.
+    let invoiceDownloadedURL = try await session.model.downloadFile(
+      try #require(matchedInvoice.attachment))
+    #expect(FileManager.default.fileExists(atPath: invoiceDownloadedURL.path))
+    let credDownloadedURL = try await session.model.downloadFile(
+      try #require(credItem.attachment))
+    #expect(FileManager.default.fileExists(atPath: credDownloadedURL.path))
+
+    _ = try await session.model.perform(
+      .init(
+        .fileDelete,
+        target: matchedInvoice.id,
+        body: .object(["reason": .string("explicit owner-requested content deletion")]),
+        revision: matchedInvoice.revision))
+    await session.model.load(filesQuery, reset: true)
+    let remainingActive = InterruptedTransferPresentation.filteredFileItems(
+      from: session.model.resource(filesQuery).items,
+      location: .all,
+      actorID: session.model.actor?.id,
+      nameFor: session.model.name(for:)
+    )
+    #expect(remainingActive.map(\.id).contains(receiptID))
+    #expect(remainingActive.map(\.id).contains(basicPlanID))
+    #expect(!remainingActive.map(\.id).contains(invoiceID))
+
+    await session.close()
   }
 
   @Test

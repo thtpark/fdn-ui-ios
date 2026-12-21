@@ -954,6 +954,34 @@ final class FoundationUITests: XCTestCase {
       ],
     ]
 
+    let invoiceFileID = "file_d0710000000000000000000000000091"
+    let receiptFileID = "file_d0710000000000000000000000000092"
+    let basicPlanFileID = "file_d0710000000000000000000000000093"
+    let longInvoiceName =
+      String(repeating: "a", count: 60) + "invoice" + String(repeating: "b", count: 40) + ".pdf"
+    let longReceiptName =
+      String(repeating: "a", count: 60) + "receipt" + String(repeating: "b", count: 40) + ".pdf"
+    let seedFiles: [[String: Any]] = [
+      [
+        "id": basicPlanFileID,
+        "name": "Basic Plan.pdf",
+        "mediaType": "application/pdf",
+        "contentUTF8": "basic-plan-disposable-fixture",
+      ],
+      [
+        "id": invoiceFileID,
+        "name": longInvoiceName,
+        "mediaType": "application/pdf",
+        "contentUTF8": "long-invoice-disposable-fixture",
+      ],
+      [
+        "id": receiptFileID,
+        "name": longReceiptName,
+        "mediaType": "application/pdf",
+        "contentUTF8": "long-receipt-disposable-fixture",
+      ],
+    ]
+
     func writeControl(
       mode: String,
       failResumeCode: String? = nil,
@@ -962,6 +990,7 @@ final class FoundationUITests: XCTestCase {
       var payload: [String: Any] = [
         "mode": mode,
         "seedJournals": seedJournals,
+        "seedFiles": seedFiles,
       ]
       if let failResumeCode {
         payload["failResumeCode"] = failResumeCode
@@ -1004,9 +1033,19 @@ final class FoundationUITests: XCTestCase {
     ]
 
     func assertNoSecretsOrPrivatePaths(in app: XCUIApplication) {
-      let tree = app.debugDescription
+      let tree = app.debugDescription.replacingOccurrences(of: "Basic Plan.pdf", with: "")
       for secret in forbiddenSubstrings {
         XCTAssertFalse(tree.contains(secret), "Leaked private path or credential \(secret) in UI")
+      }
+    }
+
+    func ensureFileVisible(_ element: XCUIElement, in app: XCUIApplication) {
+      if element.exists && element.isHittable { return }
+      for _ in 0..<4 where !(element.exists && element.isHittable) {
+        app.swipeUp()
+      }
+      for _ in 0..<4 where !(element.exists && element.isHittable) {
+        app.swipeDown()
       }
     }
 
@@ -1289,6 +1328,82 @@ final class FoundationUITests: XCTestCase {
     XCTAssertFalse(app.staticTexts["Negotiate demo9"].exists)
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - cleared after reconciliation", app: app)
+
+    // 4. Verify ordinary spaced "Basic Plan.pdf" is preserved, long filenames differing only in the
+    //    middle remain findable by search, and actions/delete prompts distinguish the exact file.
+    let basicPlanButton = app.buttons["phone-file-item-\(basicPlanFileID)"].firstMatch
+    let invoiceButton = app.buttons["phone-file-item-\(invoiceFileID)"].firstMatch
+    let receiptButton = app.buttons["phone-file-item-\(receiptFileID)"].firstMatch
+
+    ensureFileVisible(basicPlanButton, in: app)
+    XCTAssertTrue(basicPlanButton.exists)
+    XCTAssertTrue(app.staticTexts["Basic Plan.pdf"].firstMatch.exists)
+
+    ensureFileVisible(invoiceButton, in: app)
+    XCTAssertTrue(invoiceButton.exists)
+    XCTAssertTrue(invoiceButton.label.contains("invoice"), invoiceButton.label)
+    XCTAssertFalse(invoiceButton.label.contains("receipt"), invoiceButton.label)
+
+    ensureFileVisible(receiptButton, in: app)
+    XCTAssertTrue(receiptButton.exists)
+    XCTAssertTrue(receiptButton.label.contains("receipt"), receiptButton.label)
+    XCTAssertFalse(receiptButton.label.contains("invoice"), receiptButton.label)
+
+    let namedSearchField = app.searchFields["Search shared files"].firstMatch
+    let searchField = namedSearchField.exists ? namedSearchField : app.searchFields.firstMatch
+    if !searchField.exists || !searchField.isHittable {
+      for _ in 0..<3 where !(searchField.exists && searchField.isHittable) { app.swipeDown() }
+    }
+    XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+    searchField.tap()
+    searchField.typeText("invoice")
+    if app.keyboards.buttons["Search"].exists {
+      app.keyboards.buttons["Search"].tap()
+    }
+
+    XCTAssertTrue(invoiceButton.waitForExistence(timeout: 5))
+    XCTAssertTrue(receiptButton.wait(for: \.exists, toEqual: false, timeout: 5))
+    XCTAssertFalse(app.staticTexts["No matching files"].exists)
+    capture("Files long-filename middle-word search match", app: app)
+
+    invoiceButton.tap()
+    XCTAssertTrue(app.navigationBars["File Info"].firstMatch.waitForExistence(timeout: 5))
+    let inspectorTitle = app.staticTexts["phone-file-inspector-title"].firstMatch
+    XCTAssertTrue(inspectorTitle.waitForExistence(timeout: 5))
+    XCTAssertEqual(inspectorTitle.label, longInvoiceName)
+
+    let inspectorDelete = app.buttons["phone-file-inspector-delete"].firstMatch
+    for _ in 0..<3 where !inspectorDelete.isHittable { app.swipeUp() }
+    XCTAssertTrue(inspectorDelete.waitForExistence(timeout: 5))
+    inspectorDelete.tap()
+
+    let confirmInvoiceDelete = app.buttons["Delete \"\(longInvoiceName)\""].firstMatch
+    XCTAssertTrue(confirmInvoiceDelete.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Delete \"\(longReceiptName)\""].exists)
+    capture("Files distinct full-name delete confirmation", app: app)
+    confirmInvoiceDelete.tap()
+
+    XCTAssertTrue(invoiceButton.wait(for: \.exists, toEqual: false, timeout: 10))
+
+    let clearText = searchField.buttons["Clear text"].firstMatch
+    let cancelSearch = app.buttons["Cancel"].firstMatch
+    if !clearText.isHittable && !cancelSearch.isHittable {
+      searchField.tap()
+    }
+    if clearText.waitForExistence(timeout: 2) && clearText.isHittable {
+      clearText.tap()
+    }
+    if cancelSearch.exists && cancelSearch.isHittable {
+      cancelSearch.tap()
+    }
+
+    ensureFileVisible(receiptButton, in: app)
+    XCTAssertTrue(receiptButton.waitForExistence(timeout: 5))
+    XCTAssertFalse(invoiceButton.exists)
+    ensureFileVisible(basicPlanButton, in: app)
+    XCTAssertTrue(app.staticTexts["Basic Plan.pdf"].firstMatch.exists)
+    assertNoSecretsOrPrivatePaths(in: app)
+    capture("Files after deleting matched long-name invoice file", app: app)
   }
 
   @MainActor

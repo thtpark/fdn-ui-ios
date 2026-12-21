@@ -82,6 +82,7 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
   let id: String
   let direction: Direction
   let fileName: String
+  let fullFileName: String
   let reason: String
   let hasRecordedFailure: Bool
   let accessibilitySummaryLabel: String
@@ -91,8 +92,10 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     self.id = journal.id
     let resolvedDirection = Direction(raw: journal.direction)
     self.direction = resolvedDirection
-    let resolvedName = Self.sanitizeFileName(from: journal)
-    self.fileName = resolvedName
+    let resolvedFullName = Self.sanitizeFullFileName(from: journal)
+    let resolvedCompactName = Self.abbreviateFileName(resolvedFullName)
+    self.fullFileName = resolvedFullName
+    self.fileName = resolvedCompactName
 
     let candidateReason: String?
     if let override = retryFailureOverride,
@@ -107,17 +110,17 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     self.reason = sanitized.text
     self.hasRecordedFailure = sanitized.hasRecordedFailure
     self.accessibilitySummaryLabel =
-      "\(resolvedDirection.voiceOverPrefix), \(resolvedName). \(sanitized.text)"
+      "\(resolvedDirection.voiceOverPrefix), \(resolvedCompactName). \(sanitized.text)"
     self.reconcileAccessibilityLabel =
-      "Reconcile \(resolvedDirection.actionNoun) for \(resolvedName)"
+      "Reconcile \(resolvedDirection.actionNoun) for \(resolvedCompactName)"
   }
 
   static func sorted(journals: [FileTransferJournal]) -> [FileTransferJournal] {
     journals
       .filter { !$0.complete }
       .sorted { lhs, rhs in
-        let lhsName = sanitizeFileName(from: lhs)
-        let rhsName = sanitizeFileName(from: rhs)
+        let lhsName = sanitizeFullFileName(from: lhs)
+        let rhsName = sanitizeFullFileName(from: rhs)
         let nameOrder = lhsName.localizedStandardCompare(rhsName)
         if nameOrder != .orderedSame {
           return nameOrder == .orderedAscending
@@ -131,7 +134,7 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
       }
   }
 
-  static func sanitizeFileName(from journal: FileTransferJournal) -> String {
+  static func sanitizeFullFileName(from journal: FileTransferJournal) -> String {
     let rawDeclarationName = journal.declaration["name"]?.string?
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let rawFileName = journal.file?["name"]?.string?
@@ -139,22 +142,26 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     let hasDeclarationName = (rawDeclarationName?.isEmpty == false)
     let hasFileName = (rawFileName?.isEmpty == false)
     if let rawDeclarationName, hasDeclarationName {
-      let sanitizedDeclaration = sanitizeFileNameString(rawDeclarationName)
+      let sanitizedDeclaration = sanitizeFullFileNameString(rawDeclarationName)
       guard sanitizedDeclaration != "Unnamed file" else {
         return "Unnamed file"
       }
-      if let rawFileName, hasFileName, sanitizeFileNameString(rawFileName) == "Unnamed file" {
+      if let rawFileName, hasFileName, sanitizeFullFileNameString(rawFileName) == "Unnamed file" {
         return "Unnamed file"
       }
       return sanitizedDeclaration
     }
     if let rawFileName, hasFileName {
-      return sanitizeFileNameString(rawFileName)
+      return sanitizeFullFileNameString(rawFileName)
     }
     return "Unnamed file"
   }
 
-  static func sanitizeFileNameString(_ raw: String) -> String {
+  static func sanitizeFileName(from journal: FileTransferJournal) -> String {
+    abbreviateFileName(sanitizeFullFileName(from: journal))
+  }
+
+  static func sanitizeFullFileNameString(_ raw: String) -> String {
     let flattened = collapseWhitespace(raw)
     guard !flattened.isEmpty,
       !flattened.hasSuffix("/"),
@@ -179,21 +186,153 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     else {
       return "Unnamed file"
     }
-    if leaf.count <= maxFileNameCharacters {
-      return leaf
+    return leaf
+  }
+
+  static func abbreviateFileName(_ safeName: String, limit: Int = maxFileNameCharacters) -> String {
+    guard safeName != "Unnamed file", safeName.count > limit, limit >= 16 else {
+      return safeName
     }
-    let headCount = 56
-    let tailCount = 32
-    let head = String(leaf.prefix(headCount)).trimmingCharacters(in: .whitespaces)
-    let tail = String(leaf.suffix(tailCount)).trimmingCharacters(in: .whitespaces)
+    let headCount = limit == maxFileNameCharacters ? 56 : max(8, (limit - 1) * 56 / 88)
+    let tailCount = limit == maxFileNameCharacters ? 32 : max(6, limit - 1 - headCount)
+    let head = String(safeName.prefix(headCount)).trimmingCharacters(in: .whitespaces)
+    let tail = String(safeName.suffix(tailCount)).trimmingCharacters(in: .whitespaces)
     return "\(head)…\(tail)"
   }
 
-  static func sanitizeFileRecord(_ value: JSONValue) -> JSONValue {
+  static func sanitizeFileNameString(_ raw: String) -> String {
+    abbreviateFileName(sanitizeFullFileNameString(raw))
+  }
+
+  static func redactedFileRecordForDisplay(_ value: JSONValue) -> JSONValue {
     guard var object = value.object else { return value }
     let rawName = object["name"]?.string ?? ""
-    object["name"] = .string(sanitizeFileNameString(rawName))
+    let safeFullName = sanitizeFullFileNameString(rawName)
+    guard safeFullName != rawName else { return value }
+    object["name"] = .string(safeFullName)
     return .object(object)
+  }
+
+  static func safeDisplayFileItem(for item: SharedFileItem) -> SharedFileItem {
+    let safeFullName = sanitizeFullFileNameString(item.name)
+    guard safeFullName != item.name else { return item }
+    let redacted = redactedFileRecordForDisplay(item.raw)
+    return SharedFileItem(redacted) ?? item
+  }
+
+  static func safeDisplayAttachment(for item: SharedFileItem) -> FileAttachment? {
+    guard item.isReady else { return nil }
+    let safeFullName = sanitizeFullFileNameString(item.name)
+    if safeFullName == item.name {
+      return item.attachment
+    }
+    return try? FileAttachment(redactedFileRecordForDisplay(item.raw))
+  }
+
+  static func safeKindDescription(for item: SharedFileItem, fullSafeName: String? = nil) -> String {
+    let resolvedSafeName = fullSafeName ?? sanitizeFullFileNameString(item.name)
+    guard resolvedSafeName == "Unnamed file" else {
+      return item.kindDescription
+    }
+    let lowerMime = item.mediaType.lowercased()
+    if lowerMime == "application/pdf" { return "PDF Document" }
+    if lowerMime == "text/plain" { return "Plain Text" }
+    if lowerMime == "text/markdown" { return "Markdown Document" }
+    if lowerMime == "text/csv" { return "CSV Spreadsheet" }
+    if lowerMime == "application/json" { return "JSON File" }
+    if lowerMime.hasPrefix("image/") { return "Image" }
+    if lowerMime.hasPrefix("video/") { return "Video" }
+    if lowerMime.hasPrefix("text/") { return "Document" }
+    return "Document"
+  }
+
+  static func deleteConfirmationButtonTitle(for item: SharedFileItem) -> String {
+    let safeName = sanitizeFullFileNameString(item.name)
+    return "Delete \"\(safeName)\""
+  }
+
+  static func deleteConfirmationMessage(for item: SharedFileItem) -> String {
+    let safeName = sanitizeFullFileNameString(item.name)
+    return "Deletes stored bytes for \(safeName); immutable references and receipts remain."
+  }
+
+  static func filteredFileItems(
+    from rawItems: [JSONValue],
+    location: SharedFileLocation = .all,
+    search: String = "",
+    sort: SharedFileSortField = .date,
+    ascending: Bool = false,
+    actorID: String? = nil,
+    nameFor: (String?) -> String = { $0 ?? "" }
+  ) -> [SharedFileItem] {
+    filteredFileItems(
+      from: SharedFileItem.items(from: rawItems),
+      location: location,
+      search: search,
+      sort: sort,
+      ascending: ascending,
+      actorID: actorID,
+      nameFor: nameFor
+    )
+  }
+
+  static func filteredFileItems(
+    from items: [SharedFileItem],
+    location: SharedFileLocation = .all,
+    search: String = "",
+    sort: SharedFileSortField = .date,
+    ascending: Bool = false,
+    actorID: String? = nil,
+    nameFor: (String?) -> String = { $0 ?? "" }
+  ) -> [SharedFileItem] {
+    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+    let matched = items.filter { item in
+      guard item.matches(location: location, actorID: actorID) else { return false }
+      guard !query.isEmpty else { return true }
+      let fullSafeName = sanitizeFullFileNameString(item.name)
+      let safeKind = safeKindDescription(for: item, fullSafeName: fullSafeName)
+      return fullSafeName.localizedCaseInsensitiveContains(query)
+        || item.id.localizedCaseInsensitiveContains(query)
+        || safeKind.localizedCaseInsensitiveContains(query)
+        || nameFor(item.ownerID).localizedCaseInsensitiveContains(query)
+        || (!item.transferTo.isEmpty
+          && nameFor(item.transferTo).localizedCaseInsensitiveContains(query))
+    }
+    return matched.sorted { lhs, rhs in
+      let lhsSafeName = sanitizeFullFileNameString(lhs.name)
+      let rhsSafeName = sanitizeFullFileNameString(rhs.name)
+      let ordered: Bool
+      switch sort {
+      case .date:
+        if lhs.effectiveTimestamp != rhs.effectiveTimestamp {
+          ordered = lhs.effectiveTimestamp < rhs.effectiveTimestamp
+        } else {
+          let cmp = lhsSafeName.localizedStandardCompare(rhsSafeName)
+          ordered = cmp == .orderedSame ? lhs.id < rhs.id : cmp == .orderedAscending
+        }
+      case .name:
+        let cmp = lhsSafeName.localizedStandardCompare(rhsSafeName)
+        ordered = cmp == .orderedSame ? lhs.id < rhs.id : cmp == .orderedAscending
+      case .size:
+        if lhs.size != rhs.size {
+          ordered = lhs.size < rhs.size
+        } else {
+          let cmp = lhsSafeName.localizedStandardCompare(rhsSafeName)
+          ordered = cmp == .orderedSame ? lhs.id < rhs.id : cmp == .orderedAscending
+        }
+      case .kind:
+        let lhsKind = safeKindDescription(for: lhs, fullSafeName: lhsSafeName)
+        let rhsKind = safeKindDescription(for: rhs, fullSafeName: rhsSafeName)
+        let cmp = lhsKind.localizedStandardCompare(rhsKind)
+        if cmp != .orderedSame {
+          ordered = cmp == .orderedAscending
+        } else {
+          let nameCmp = lhsSafeName.localizedStandardCompare(rhsSafeName)
+          ordered = nameCmp == .orderedSame ? lhs.id < rhs.id : nameCmp == .orderedAscending
+        }
+      }
+      return ascending ? ordered : !ordered
+    }
   }
 
   static func sanitizeErrorText(_ raw: String) -> String {
@@ -357,8 +496,20 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
         [.caseInsensitive]
       ),
       (
-        #"(?<![A-Za-z0-9])(?:basic|negotiate|authorization)(?:(?:\s+|%20)\S+|\s*[:=]|%3[aA]|%3[dD])"#,
+        #"(?<![A-Za-z0-9])(?:negotiate|authorization)(?:(?:\s+|%20)\S+|\s*[:=]|%3[aA]|%3[dD])"#,
         [.caseInsensitive]
+      ),
+      (
+        #"(?<![A-Za-z0-9])basic(?:%20\S+|\s*[:=]|%3[aA]|%3[dD])"#,
+        [.caseInsensitive]
+      ),
+      (
+        #"(?<![A-Za-z0-9])(?!Basic\b)[Bb][Aa][Ss][Ii][Cc]\s+\S+"#,
+        []
+      ),
+      (
+        #"(?<![A-Za-z0-9])Basic\s+(?!(?:[A-Z][a-z]{2,}|Q[1-4])(?:\s+(?:[A-Z][a-z]{1,}|for|and|of|in|to|on|with|Q[1-4]|v\d+|\d{1,4}|\(\d{1,4}\)|-))*\.[A-Za-z0-9]{2,8}$)\S+"#,
+        []
       ),
       (
         #"(?<![A-Za-z0-9])digest(?:(?:\s+|%20)[A-Za-z0-9_-]+\s*(?:=|%3[dD])|\s*(?:[:=]|%3[aA]|%3[dD])\s*\S+)"#,
@@ -456,21 +607,33 @@ struct TransferFixtureControl: Codable, Sendable {
     var omitDeclarationName: Bool? = nil
   }
 
+  struct SeedFile: Codable, Sendable {
+    var id: String
+    var name: String
+    var mediaType: String
+    var contentUTF8: String
+    var ownerID: String? = nil
+    var teamReadable: Bool? = nil
+  }
+
   var mode: String
   var failResumeCode: String?
   var failResumeMessage: String?
   var seedJournals: [SeedJournal]
+  var seedFiles: [SeedFile]?
 
   init(
     mode: String = "manual",
     failResumeCode: String? = nil,
     failResumeMessage: String? = nil,
-    seedJournals: [SeedJournal] = []
+    seedJournals: [SeedJournal] = [],
+    seedFiles: [SeedFile]? = nil
   ) {
     self.mode = mode
     self.failResumeCode = failResumeCode
     self.failResumeMessage = failResumeMessage
     self.seedJournals = seedJournals
+    self.seedFiles = seedFiles
   }
 }
 
@@ -648,6 +811,33 @@ actor TransferRecoveryFixtureCLI: AgentCLI {
           failure: item.failure
         )
         try await store.saveTransfer(journal)
+      }
+    }
+
+    if let extraFiles = control.seedFiles {
+      for (idx, item) in extraFiles.enumerated() {
+        let bytes = Data(item.contentUTF8.utf8)
+        let sha = FileAttachment.digest(bytes)
+        let size = Int64(bytes.count)
+        let suffix = Self.cacheSuffix(mediaType: item.mediaType)
+        let cachedName = item.id + "_" + sha + suffix
+        try writePrivateFile(bytes, to: transferDir.appendingPathComponent(cachedName))
+        let timestamp = now - 240 - Int64(idx)
+        let fileObject: JSONValue = .object([
+          "id": .string(item.id),
+          "name": .string(item.name),
+          "media_type": .string(item.mediaType),
+          "size": .integer(size),
+          "sha256": .string(sha),
+          "owner_id": .string(item.ownerID ?? PreviewIDs.mira),
+          "state": .string("ready"),
+          "team_readable": .bool(item.teamReadable ?? true),
+          "revision": .integer(1),
+          "created_at": .integer(timestamp),
+          "finalized_at": .integer(timestamp),
+          "published_at": .integer(timestamp),
+        ])
+        initialFiles.append(fileObject)
       }
     }
 
@@ -845,6 +1035,23 @@ actor TransferRecoveryFixtureCLI: AgentCLI {
       ])
       await publishSubscriptions()
       return CLIResponse(data: receipt, operationID: operationID, warnings: [])
+
+    case .fileDelete:
+      var current = loadFiles()
+      guard let idx = current.firstIndex(where: { $0.id == mutation.target }),
+        var obj = current[idx].object
+      else {
+        throw CLIFailure(code: "not-found", message: "Fixture file not found.")
+      }
+      let nextRevision = (obj["revision"]?.integer ?? 1) + 1
+      obj["state"] = .string("deleted")
+      obj["deleted_at"] = .integer(now)
+      obj["revision"] = .integer(nextRevision)
+      let deleted = JSONValue.object(obj)
+      current[idx] = deleted
+      try saveFiles(current)
+      await publishSubscriptions()
+      return CLIResponse(data: deleted, operationID: operationID, warnings: [])
 
     default:
       let response = try await preview.mutate(mutation, operationID: operationID)

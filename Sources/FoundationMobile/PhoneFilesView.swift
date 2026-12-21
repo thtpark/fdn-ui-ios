@@ -21,6 +21,7 @@
     @State private var inspectedItem: SharedFileItem?
     @State private var sharingItem: SharedFileItem?
     @State private var deletingItem: SharedFileItem?
+    @State private var pendingAfterInspectorDismiss: (() -> Void)?
     @State private var uploading = false
     @State private var failure: String?
     @State private var retryFailures: [String: String] = [:]
@@ -40,14 +41,12 @@
     }
 
     private var allLoadedItems: [SharedFileItem] {
-      SharedFileItem.items(
-        from: model.resource(query).items.map(InterruptedTransferPresentation.sanitizeFileRecord)
-      )
+      SharedFileItem.items(from: model.resource(query).items)
     }
 
     private var displayedItems: [SharedFileItem] {
-      SharedFileItem.filtered(
-        from: allLoadedItems.map(\.raw),
+      InterruptedTransferPresentation.filteredFileItems(
+        from: allLoadedItems,
         location: location,
         search: search,
         sort: sortField,
@@ -96,7 +95,11 @@
         contentBody
       }
       .background(Color(.systemGroupedBackground))
-      .searchable(text: $search, prompt: "Search shared files")
+      .searchable(
+        text: $search,
+        placement: .navigationBarDrawer(displayMode: .always),
+        prompt: "Search shared files"
+      )
       .navigationTitle("Files")
       .toolbar {
         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -177,17 +180,25 @@
         selectedPhotos = []
         Task { await uploadPhotos(picked) }
       }
-      .sheet(item: $inspectedItem) { item in
+      .sheet(
+        item: $inspectedItem,
+        onDismiss: {
+          if let action = pendingAfterInspectorDismiss {
+            pendingAfterInspectorDismiss = nil
+            action()
+          }
+        }
+      ) { item in
         PhoneFileInspectorSheet(
           session: session,
           item: item,
           onShare: {
+            pendingAfterInspectorDismiss = { sharingItem = item }
             inspectedItem = nil
-            sharingItem = item
           },
           onDelete: {
+            pendingAfterInspectorDismiss = { deletingItem = item }
             inspectedItem = nil
-            deletingItem = item
           },
           onChatReference: {
             inspectedItem = nil
@@ -198,7 +209,10 @@
         )
       }
       .sheet(item: $sharingItem) { item in
-        ShareFileSheet(model: model, item: item) {
+        ShareFileSheet(
+          model: model,
+          item: InterruptedTransferPresentation.safeDisplayFileItem(for: item)
+        ) {
           Task { await model.load(query, reset: true) }
         }
       }
@@ -210,14 +224,15 @@
         ),
         presenting: deletingItem
       ) { item in
-        let safeName = InterruptedTransferPresentation.sanitizeFileNameString(item.name)
-        Button("Delete \"\(safeName)\"", role: .destructive) {
+        Button(
+          InterruptedTransferPresentation.deleteConfirmationButtonTitle(for: item),
+          role: .destructive
+        ) {
           Task { await deleteFile(item) }
         }
         Button("Cancel", role: .cancel) { deletingItem = nil }
       } message: { item in
-        let safeName = InterruptedTransferPresentation.sanitizeFileNameString(item.name)
-        Text("Deletes stored bytes for \(safeName); immutable references and receipts remain.")
+        Text(InterruptedTransferPresentation.deleteConfirmationMessage(for: item))
       }
       .task(id: query) {
         model.activeQueries = [query]
@@ -448,16 +463,22 @@
             spacing: 16
           ) {
             ForEach(displayedItems) { item in
+              let displayItem = InterruptedTransferPresentation.safeDisplayFileItem(for: item)
+              let fullSafeName = InterruptedTransferPresentation.sanitizeFullFileNameString(
+                item.name)
+              let compactName = InterruptedTransferPresentation.abbreviateFileName(fullSafeName)
               Button {
                 inspectedItem = item
               } label: {
                 VStack(spacing: 8) {
-                  SharedFileThumbnail(model: model, item: item, size: 64)
-                  Text(InterruptedTransferPresentation.sanitizeFileNameString(item.name))
+                  SharedFileThumbnail(model: model, item: displayItem, size: 64)
+                  Text(compactName)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+                    .truncationMode(.middle)
+                    .accessibilityLabel(fullSafeName)
                   Text(
                     "\(item.formattedSize) · \(item.sharingLabel(actorID: model.actor?.id, nameFor: model.name(for:)))"
                   )
@@ -473,6 +494,7 @@
                 )
               }
               .buttonStyle(.plain)
+              .accessibilityIdentifier("phone-file-item-\(item.id)")
               .contextMenu { itemContextMenu(item) }
             }
           }
@@ -489,18 +511,26 @@
       } else {
         List {
           ForEach(displayedItems) { item in
+            let displayItem = InterruptedTransferPresentation.safeDisplayFileItem(for: item)
+            let fullSafeName = InterruptedTransferPresentation.sanitizeFullFileNameString(item.name)
+            let compactName = InterruptedTransferPresentation.abbreviateFileName(fullSafeName)
+            let safeKind = InterruptedTransferPresentation.safeKindDescription(
+              for: item, fullSafeName: fullSafeName)
             Button {
               inspectedItem = item
             } label: {
               HStack(spacing: 12) {
-                SharedFileThumbnail(model: model, item: item, size: 40, allowRemotePreview: false)
+                SharedFileThumbnail(
+                  model: model, item: displayItem, size: 40, allowRemotePreview: false)
                 VStack(alignment: .leading, spacing: 3) {
-                  Text(InterruptedTransferPresentation.sanitizeFileNameString(item.name))
+                  Text(compactName)
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityLabel(fullSafeName)
                   Text(
-                    "\(item.kindDescription) · \(item.formattedSize) · \(item.sharingLabel(actorID: model.actor?.id, nameFor: model.name(for:)))"
+                    "\(safeKind) · \(item.formattedSize) · \(item.sharingLabel(actorID: model.actor?.id, nameFor: model.name(for:)))"
                   )
                   .font(.caption)
                   .foregroundStyle(.secondary)
@@ -512,6 +542,7 @@
                   .foregroundStyle(.tertiary)
               }
             }
+            .accessibilityIdentifier("phone-file-item-\(item.id)")
             .contextMenu { itemContextMenu(item) }
           }
 
@@ -635,15 +666,21 @@
     private var model: AppModel { session.model }
 
     var body: some View {
+      let displayItem = InterruptedTransferPresentation.safeDisplayFileItem(for: item)
+      let fullSafeName = InterruptedTransferPresentation.sanitizeFullFileNameString(item.name)
+      let safeKind = InterruptedTransferPresentation.safeKindDescription(
+        for: item, fullSafeName: fullSafeName)
       NavigationStack {
         List {
           Section {
             VStack(spacing: 10) {
-              SharedFileThumbnail(model: model, item: item, size: 88)
-              Text(InterruptedTransferPresentation.sanitizeFileNameString(item.name))
+              SharedFileThumbnail(model: model, item: displayItem, size: 88)
+              Text(fullSafeName)
                 .font(.headline)
                 .multilineTextAlignment(.center)
-              Text("\(item.kindDescription) · \(item.formattedSize)")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("phone-file-inspector-title")
+              Text("\(safeKind) · \(item.formattedSize)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
@@ -651,7 +688,11 @@
             .padding(.vertical, 6)
 
             if let attachment = item.attachment {
-              AttachmentDownload(model: model, file: attachment)
+              PhoneSafeAttachmentDownload(
+                model: model,
+                attachment: attachment,
+                displayName: fullSafeName
+              )
             }
           }
 
@@ -687,11 +728,12 @@
                 Label("Delete Stored Content", systemImage: "trash")
               }
               .disabled(!session.manualAvailable || model.writing)
+              .accessibilityIdentifier("phone-file-inspector-delete")
             }
           }
 
           Section("Information") {
-            LabeledContent("Kind", value: item.kindDescription)
+            LabeledContent("Kind", value: safeKind)
             LabeledContent("Size", value: item.formattedSize)
             LabeledContent(
               "Access",
@@ -711,7 +753,10 @@
           }
 
           Section {
-            PhoneRecord(value: item.raw, title: "Hash, version and provenance")
+            PhoneRecord(
+              value: InterruptedTransferPresentation.redactedFileRecordForDisplay(item.raw),
+              title: "Hash, version and provenance"
+            )
           }
         }
         .navigationTitle("File Info")
@@ -720,6 +765,61 @@
           ToolbarItem(placement: .confirmationAction) {
             Button("Done") { dismiss() }
           }
+        }
+      }
+    }
+  }
+
+  private struct PhoneSafeAttachmentDownload: View {
+    let model: AppModel
+    let attachment: FileAttachment
+    let displayName: String
+    @State private var local: URL?
+    @State private var failure: String?
+    @State private var downloading = false
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack {
+          Label(
+            displayName,
+            systemImage: attachment.inlineVideo
+              ? "film" : attachment.inlineImage ? "photo" : "paperclip"
+          )
+          .lineLimit(2)
+          .truncationMode(.middle)
+          Text(ByteCountFormatter.string(fromByteCount: attachment.size, countStyle: .file))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          Spacer()
+          if let local {
+            ShareLink(item: local) {
+              Label("Export copy", systemImage: "square.and.arrow.up")
+            }
+          } else {
+            Button {
+              downloading = true
+              failure = nil
+              Task {
+                defer { downloading = false }
+                do {
+                  local = try await model.downloadFile(attachment)
+                } catch {
+                  failure = InterruptedTransferPresentation.sanitizeErrorText(
+                    error.localizedDescription)
+                }
+              }
+            } label: {
+              Label(
+                downloading ? "Downloading..." : "Download",
+                systemImage: "arrow.down.circle"
+              )
+            }
+            .disabled(downloading || !model.manualAvailable || model.writing || model.preview)
+          }
+        }
+        if let failure {
+          PhoneError(text: failure)
         }
       }
     }
