@@ -136,15 +136,22 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let rawFileName = journal.file?["name"]?.string?
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    let chosen: String
-    if let rawDeclarationName, !rawDeclarationName.isEmpty {
-      chosen = rawDeclarationName
-    } else if let rawFileName, !rawFileName.isEmpty {
-      chosen = rawFileName
-    } else {
-      return "Unnamed file"
+    let hasDeclarationName = (rawDeclarationName?.isEmpty == false)
+    let hasFileName = (rawFileName?.isEmpty == false)
+    if let rawDeclarationName, hasDeclarationName {
+      let sanitizedDeclaration = sanitizeFileNameString(rawDeclarationName)
+      guard sanitizedDeclaration != "Unnamed file" else {
+        return "Unnamed file"
+      }
+      if let rawFileName, hasFileName, sanitizeFileNameString(rawFileName) == "Unnamed file" {
+        return "Unnamed file"
+      }
+      return sanitizedDeclaration
     }
-    return sanitizeFileNameString(chosen)
+    if let rawFileName, hasFileName {
+      return sanitizeFileNameString(rawFileName)
+    }
+    return "Unnamed file"
   }
 
   static func sanitizeFileNameString(_ raw: String) -> String {
@@ -152,7 +159,8 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     guard !flattened.isEmpty,
       !flattened.hasSuffix("/"),
       !flattened.hasSuffix("\\"),
-      !matchesRegex(encodedPathSeparatorRegex, in: flattened)
+      !matchesRegex(encodedPathSeparatorRegex, in: flattened),
+      !containsExplicitCredentialOrInternalIdentifier(in: flattened)
     else {
       return "Unnamed file"
     }
@@ -167,7 +175,7 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
       !leaf.hasPrefix("transfer_ui_"),
       !leaf.hasPrefix("draft_"),
       !leaf.hasPrefix("files_"),
-      !containsCredentialOrInternalIdentifier(in: leaf)
+      !containsExplicitCredentialOrInternalIdentifier(in: leaf)
     else {
       return "Unnamed file"
     }
@@ -179,6 +187,13 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     let head = String(leaf.prefix(headCount)).trimmingCharacters(in: .whitespaces)
     let tail = String(leaf.suffix(tailCount)).trimmingCharacters(in: .whitespaces)
     return "\(head)…\(tail)"
+  }
+
+  static func sanitizeFileRecord(_ value: JSONValue) -> JSONValue {
+    guard var object = value.object else { return value }
+    let rawName = object["name"]?.string ?? ""
+    object["name"] = .string(sanitizeFileNameString(rawName))
+    return .object(object)
   }
 
   static func sanitizeErrorText(_ raw: String) -> String {
@@ -323,60 +338,50 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     options: [.caseInsensitive]
   )
 
-  private static let credentialAndIdentifierRegexes: [NSRegularExpression] = {
+  private static let explicitCredentialAndIdentifierRegexes: [NSRegularExpression] = {
     let specs: [(String, NSRegularExpression.Options)] = [
       (#"-----BEGIN [A-Z0-9 ]*KEY-----"#, []),
-      (#"\b(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+)\b"#, [.caseInsensitive]),
-      (#"\b(?:file|https?|ftp|sftp|ssh|ws|wss):"#, [.caseInsensitive]),
-      (#"[^\s/@]+@[^\s/@]+\.[A-Za-z]{2,}"#, []),
       (
-        #"\b(?:proxy-authorization|www-authenticate|proxy-authenticate|set-cookie|x-api-key|x-goog-api-key|x-auth-token|x-access-token|x-session-token|x-csrf-token|x-xsrf-token|private-token)\b"#,
+        #"(?<![A-Za-z0-9])(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+)(?![A-Za-z0-9])"#,
+        [.caseInsensitive]
+      ),
+      (#"(?<![A-Za-z0-9])(?:file|https?|ftp|sftp|ssh|ws|wss):"#, [.caseInsensitive]),
+      (#"[^\s/:@]+:[^\s/@]+@[^\s/@]+"#, []),
+      (#"[^\s/@]+@(?![1-9]\d*x\.[A-Za-z0-9]+(?=$|[\s/\\]))[^\s/@]+\.[A-Za-z]{2,}"#, []),
+      (
+        #"(?<![A-Za-z0-9])(?:proxy-authorization|www-authenticate|proxy-authenticate|set-cookie|x-api-key|x-goog-api-key|x-auth-token|x-access-token|x-session-token|x-csrf-token|x-xsrf-token|private-token)(?![A-Za-z0-9])"#,
         [.caseInsensitive]
       ),
       (
-        #"\b(?:authorization|cookie)\s*[:=]"#,
+        #"(?<![A-Za-z0-9])(?:bearer|dpop|oauth|oauth2|apikey|ntlm|aws4-hmac-sha256)(?![A-Za-z0-9])"#,
         [.caseInsensitive]
       ),
       (
-        #"\bbearer(?:\s+\S+|\s*[:=])"#,
+        #"(?<![A-Za-z0-9])(?:basic|negotiate|authorization)(?:(?:\s+|%20)\S+|\s*[:=]|%3[aA]|%3[dD])"#,
         [.caseInsensitive]
       ),
       (
-        #"--(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|identity[_-]?file|bearer|auth|cookie)\b"#,
+        #"(?<![A-Za-z0-9])digest(?:(?:\s+|%20)[A-Za-z0-9_-]+\s*(?:=|%3[dD])|\s*(?:[:=]|%3[aA]|%3[dD])\s*\S+)"#,
         [.caseInsensitive]
       ),
       (
-        #"(?:[?&]|\b)(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|sig|signature|auth|bearer|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)\b["']?\s*[:=]"#,
+        #"(?<![A-Za-z0-9])(?:private[_ -]?key|ssh[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|id[_ -]?token|auth[_ -]?token|session[_ -]?token|client[_ -]?secret|bootstrap[_ -]?url|passphrase|password|passwd|pwd|secret|secrets|token|tokens|cookie|cookies|credential|credentials)(?![A-Za-z0-9])"#,
         [.caseInsensitive]
       ),
       (
-        #"\b(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]+|(?:sk|rk)_(?:live|test)_[A-Za-z0-9_-]+|whsec_[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|glpat-[A-Za-z0-9_-]+|AIza[0-9A-Za-z_-]+|AKIA[0-9A-Z]+|ASIA(?=[0-9A-Z]*[0-9])[0-9A-Z]+|xox[baprs]-[A-Za-z0-9-]+|tok_[A-Za-z0-9_-]+)\b"#,
+        #"--(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|identity[_-]?file|bearer|auth|cookie)(?![A-Za-z0-9])"#,
+        [.caseInsensitive]
+      ),
+      (
+        #"(?:[?&]|(?<![A-Za-z0-9]))(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|sig|signature|auth|bearer|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)(?![A-Za-z0-9])["']?\s*[:=]"#,
+        [.caseInsensitive]
+      ),
+      (
+        #"(?<![A-Za-z0-9])(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|sk-[A-Za-z0-9_-]+|(?:sk|rk)_(?:live|test)_[A-Za-z0-9_-]+|whsec_[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|glpat-[A-Za-z0-9_-]+|AIza[0-9A-Za-z_-]+|AKIA[0-9A-Z]+|ASIA(?=[0-9A-Z]*[0-9])[0-9A-Z]+|xox[baprs]-[A-Za-z0-9-]+|tok_[A-Za-z0-9_-]+)(?![A-Za-z0-9])"#,
         []
       ),
       (
-        #"(?:\b(?:source_ui_[0-9a-f-]+|transfer_ui_[0-9a-f-]+(?:\.json)?|draft_[0-9a-f]{12,}(?:\.json)?|files_[0-9a-f]{12,}|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|NSFilePath)\b|(?<![A-Za-z0-9])\.(?:foundation|download_[0-9a-f-]+))"#,
-        [.caseInsensitive]
-      ),
-    ]
-    return specs.compactMap { try? NSRegularExpression(pattern: $0.0, options: $0.1) }
-  }()
-
-  private static let diagnosticCredentialRegexes: [NSRegularExpression] = {
-    let specs: [(String, NSRegularExpression.Options)] = [
-      (
-        #"\b(?:bearer|dpop|oauth|oauth2|apikey|ntlm|aws4-hmac-sha256)\b"#,
-        [.caseInsensitive]
-      ),
-      (
-        #"\b(?:basic|negotiate|authorization)(?:\s+\S+|\s*[:=])"#,
-        [.caseInsensitive]
-      ),
-      (
-        #"\bdigest\s+[A-Za-z0-9_-]+\s*="#,
-        [.caseInsensitive]
-      ),
-      (
-        #"\b(?:private[_ -]?key|ssh[_ -]?key|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|id[_ -]?token|auth[_ -]?token|session[_ -]?token|client[_ -]?secret|bootstrap[_ -]?url|passphrase|password|passwd|pwd|secret|secrets|token|tokens|cookie|cookies|credential|credentials)\b"#,
+        #"(?:(?<![A-Za-z0-9])(?:source_ui_[0-9a-f-]+|transfer_ui_[0-9a-f-]+(?:\.json)?|draft_[0-9a-f]{12,}(?:\.json)?|files_[0-9a-f]{12,}|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|NSFilePath)(?![A-Za-z0-9])|(?<![A-Za-z0-9])\.(?:foundation|download_[0-9a-f-]+))"#,
         [.caseInsensitive]
       ),
     ]
@@ -412,8 +417,8 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     return regex.firstMatch(in: text, options: [], range: range) != nil
   }
 
-  private static func containsCredentialOrInternalIdentifier(in text: String) -> Bool {
-    credentialAndIdentifierRegexes.contains { matchesRegex($0, in: text) }
+  static func containsExplicitCredentialOrInternalIdentifier(in text: String) -> Bool {
+    explicitCredentialAndIdentifierRegexes.contains { matchesRegex($0, in: text) }
   }
 
   private static func containsUnsafeDiagnosticContent(in flattened: String) -> Bool {
@@ -431,10 +436,7 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
         return true
       }
     }
-    if containsCredentialOrInternalIdentifier(in: flattened) {
-      return true
-    }
-    if diagnosticCredentialRegexes.contains(where: { matchesRegex($0, in: flattened) }) {
+    if containsExplicitCredentialOrInternalIdentifier(in: flattened) {
       return true
     }
     return diagnosticPathAndFileRegexes.contains { matchesRegex($0, in: flattened) }
@@ -451,6 +453,7 @@ struct TransferFixtureControl: Codable, Sendable {
     var fileID: String?
     var failure: String?
     var createRetainedLocalFile: Bool
+    var omitDeclarationName: Bool? = nil
   }
 
   var mode: String
@@ -601,10 +604,9 @@ actor TransferRecoveryFixtureCLI: AgentCLI {
           let cachedName = resolvedFileID + "_" + sha + suffix
           try writePrivateFile(bytes, to: transferDir.appendingPathComponent(cachedName))
         }
-        let attachmentName = String(
-          item.name.split { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? "file.bin"
-        ).prefix(240)
-        let safeAttachmentName = attachmentName.isEmpty ? "file.bin" : String(attachmentName)
+        let trimmedName = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeAttachmentName =
+          trimmedName.isEmpty ? "file.bin" : String(trimmedName.prefix(240))
         let fileObject: JSONValue = .object([
           "id": .string(resolvedFileID),
           "name": .string(safeAttachmentName),
@@ -626,13 +628,22 @@ actor TransferRecoveryFixtureCLI: AgentCLI {
           "size": .integer(size),
           "sha256": .string(sha),
         ])
+        var declarationFields: [String: JSONValue] = [
+          "id": .string(resolvedFileID),
+          "media_type": .string(item.mediaType),
+          "size": .integer(size),
+          "sha256": .string(sha),
+        ]
+        if item.omitDeclarationName != true {
+          declarationFields["name"] = .string(safeAttachmentName)
+        }
         initialFiles.append(fileObject)
         let journal = try makeJournal(
           id: item.id,
           binding: binding,
           settings: settings,
           direction: item.direction,
-          declaration: attachmentOnly,
+          declaration: .object(declarationFields),
           file: attachmentOnly,
           failure: item.failure
         )

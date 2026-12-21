@@ -87,16 +87,25 @@
           }
         }
         PhoneResource(state: model.resource(query)) { _ in
-          let visibleItems = model.resource(query).items.filter { item in
-            files ? SharedFileItem.isUserSharedFile(item) : (item["kind"]?.string != "file")
-          }
+          let visibleItems = model.resource(query).items
+            .filter { item in
+              files ? SharedFileItem.isUserSharedFile(item) : (item["kind"]?.string != "file")
+            }
+            .map { item in
+              files ? InterruptedTransferPresentation.sanitizeFileRecord(item) : item
+            }
           if visibleItems.isEmpty {
             Text(files ? "No files in this page." : "No publications in this page.")
               .foregroundStyle(.secondary)
           }
           PhoneIdentifiedRecords(values: visibleItems, kind: query.kind) { item in
             VStack(alignment: .leading, spacing: 14) {
-              EntityText(item[files ? "name" : "title"]?.string ?? "Record").font(.headline)
+              let recordTitle =
+                files
+                ? InterruptedTransferPresentation.sanitizeFileNameString(
+                  item["name"]?.string ?? "")
+                : (item["title"]?.string ?? "Record")
+              EntityText(recordTitle).font(.headline)
               if files {
                 SharedFileActions(model: model, file: item)
               } else {

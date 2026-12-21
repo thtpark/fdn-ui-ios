@@ -40,7 +40,9 @@
     }
 
     private var allLoadedItems: [SharedFileItem] {
-      SharedFileItem.items(from: model.resource(query).items)
+      SharedFileItem.items(
+        from: model.resource(query).items.map(InterruptedTransferPresentation.sanitizeFileRecord)
+      )
     }
 
     private var displayedItems: [SharedFileItem] {
@@ -208,12 +210,14 @@
         ),
         presenting: deletingItem
       ) { item in
-        Button("Delete \"\(item.name)\"", role: .destructive) {
+        let safeName = InterruptedTransferPresentation.sanitizeFileNameString(item.name)
+        Button("Delete \"\(safeName)\"", role: .destructive) {
           Task { await deleteFile(item) }
         }
         Button("Cancel", role: .cancel) { deletingItem = nil }
       } message: { item in
-        Text("Deletes stored bytes for \(item.name); immutable references and receipts remain.")
+        let safeName = InterruptedTransferPresentation.sanitizeFileNameString(item.name)
+        Text("Deletes stored bytes for \(safeName); immutable references and receipts remain.")
       }
       .task(id: query) {
         model.activeQueries = [query]
@@ -449,7 +453,7 @@
               } label: {
                 VStack(spacing: 8) {
                   SharedFileThumbnail(model: model, item: item, size: 64)
-                  Text(item.name)
+                  Text(InterruptedTransferPresentation.sanitizeFileNameString(item.name))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
@@ -491,7 +495,7 @@
               HStack(spacing: 12) {
                 SharedFileThumbnail(model: model, item: item, size: 40, allowRemotePreview: false)
                 VStack(alignment: .leading, spacing: 3) {
-                  Text(item.name)
+                  Text(InterruptedTransferPresentation.sanitizeFileNameString(item.name))
                     .font(.body.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -636,7 +640,7 @@
           Section {
             VStack(spacing: 10) {
               SharedFileThumbnail(model: model, item: item, size: 88)
-              Text(item.name)
+              Text(InterruptedTransferPresentation.sanitizeFileNameString(item.name))
                 .font(.headline)
                 .multilineTextAlignment(.center)
               Text("\(item.kindDescription) · \(item.formattedSize)")

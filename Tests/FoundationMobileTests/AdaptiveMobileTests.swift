@@ -1767,9 +1767,195 @@ struct AdaptiveMobileTests {
         "Transfer source does not identify retained private content."
       ).text == "Transfer source does not identify retained private content.")
     #expect(
-      InterruptedTransferPresentation.sanitizeFileNameString("Basic Plan.pdf") == "Basic Plan.pdf")
+      InterruptedTransferPresentation.sanitizeFileNameString("basic-overview.pdf")
+        == "basic-overview.pdf")
+    #expect(
+      InterruptedTransferPresentation.sanitizeFileNameString("Basic demo") == "Unnamed file")
     #expect(
       InterruptedTransferPresentation.sanitizeFileNameString("Bearer abc123") == "Unnamed file")
+  }
+
+  @Test
+  func
+    interruptedTransferPresentationSubstitutesUnnamedFileForCredentialBearingDeclarationAndFileNames()
+    throws
+  {
+    let binding = try IdentityBinding(TransferRecoveryFixtureCLI.identityJSON())
+    let settings = ConnectionSettings(
+      executable: "/embedded/FoundationRuntime",
+      configuration: "/tmp/runtime/config.json")
+
+    let syntheticCredentialNames = [
+      "Basic demo",
+      "basic demo",
+      "Basic YTpi",
+      "Basic:demo",
+      "Basic=YTpi",
+      "Basic%20demo",
+      "Basic YWx/pY2U=",
+      "/Users/alice/Basic demo/quarterly-report.pdf",
+      #"C:\Users\alice\Bearer abc123\quarterly-report.pdf"#,
+      "https://founder:topsecretpw@relay.fdn.local/v1/quarterly-report.pdf",
+      "founder:topsecretpw@localhost",
+      "Bearer abc123",
+      "Bearer x",
+      "bearer_demo.txt",
+      "Negotiate demo9",
+      "Negotiate: token2",
+      "Digest realm=fdn",
+      "Digest%20realm%3Dfdn",
+      "Digest: demo9",
+      "DPoP d1",
+      "OAuth2 demo",
+      "ApiKey k9",
+      "api_key_demo.txt",
+      "NTLM TlRMTVNTUA==",
+      "AWS4-HMAC-SHA256 sig",
+      "Authorization: Basic YTpi",
+      "Authorization x1",
+      "password_export.txt",
+      "secret_notes.pdf",
+      "token_123.pdf",
+      "sk-123.txt",
+      "ghp_123.txt",
+      String(repeating: "a", count: 52) + " Basic demo " + String(repeating: "b", count: 48)
+        + ".pdf",
+      String(repeating: "a", count: 105) + " Bearer z9.pdf",
+    ]
+
+    let forbiddenTokens = [
+      "Basic", "basic demo", "demo", "YTpi", "YWx", "pY2U", "Bearer", "bearer_demo",
+      "abc123", "Negotiate", "demo9", "token2", "Digest", "DPoP", "OAuth2", "ApiKey",
+      "api_key_demo", "NTLM", "TlRMTVNTUA", "AWS4-HMAC-SHA256", "Authorization", "x1",
+      "topsecretpw", "relay.fdn.local", "password_export", "secret_notes", "token_123",
+      "sk-123", "ghp_123", "z9",
+    ]
+
+    for (idx, syntheticName) in syntheticCredentialNames.enumerated() {
+      #expect(
+        InterruptedTransferPresentation.sanitizeFileNameString(syntheticName) == "Unnamed file",
+        "Expected Unnamed file for \(syntheticName)")
+      let sanitizedRecord = InterruptedTransferPresentation.sanitizeFileRecord(
+        .object([
+          "id": .string("file_0123456789abcdef0123456789abcdef"),
+          "name": .string(syntheticName),
+          "media_type": .string("text/plain"),
+          "size": .integer(12),
+          "sha256": .string(String(repeating: "a", count: 64)),
+        ]))
+      #expect(sanitizedRecord["name"]?.string == "Unnamed file")
+
+      // 1. Declaration metadata (upload journal without file object).
+      let declarationJournal = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_91000000-0000-0000-0000-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: "upload",
+        declaration: .object(["name": .string(syntheticName)]),
+        failure: nil
+      )
+      let declarationView = InterruptedTransferPresentation(journal: declarationJournal)
+      #expect(declarationView.fileName == "Unnamed file")
+      #expect(
+        declarationView.accessibilitySummaryLabel
+          == "Interrupted upload, Unnamed file. \(InterruptedTransferPresentation.absentReasonFallback)"
+      )
+      #expect(declarationView.reconcileAccessibilityLabel == "Reconcile upload for Unnamed file")
+
+      // 2. File metadata when declaration name is omitted or whitespace-only.
+      let fileOnlyJournal = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_92000000-0000-0000-0000-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: "download",
+        declaration: idx.isMultiple(of: 2) ? .object([:]) : .object(["name": .string("   ")]),
+        file: .object(["name": .string(syntheticName)]),
+        failure: nil
+      )
+      let fileOnlyView = InterruptedTransferPresentation(journal: fileOnlyJournal)
+      #expect(fileOnlyView.fileName == "Unnamed file")
+      #expect(
+        fileOnlyView.accessibilitySummaryLabel
+          == "Interrupted download, Unnamed file. \(InterruptedTransferPresentation.absentReasonFallback)"
+      )
+      #expect(fileOnlyView.reconcileAccessibilityLabel == "Reconcile download for Unnamed file")
+
+      // 3. Mismatched declaration vs file metadata must still fall back if either side carries credentials.
+      let safeDeclUnsafeFile = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_93000000-0000-0000-0000-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: "download",
+        declaration: .object(["name": .string("quarterly-report.pdf")]),
+        file: .object(["name": .string(syntheticName)]),
+        failure: nil
+      )
+      let unsafeDeclSafeFile = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_94000000-0000-0000-0000-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: "upload",
+        declaration: .object(["name": .string(syntheticName)]),
+        file: .object(["name": .string("quarterly-report.pdf")]),
+        failure: nil
+      )
+      #expect(
+        InterruptedTransferPresentation(journal: safeDeclUnsafeFile).fileName == "Unnamed file")
+      #expect(
+        InterruptedTransferPresentation(journal: unsafeDeclSafeFile).fileName == "Unnamed file")
+
+      for view in [declarationView, fileOnlyView] {
+        for token in forbiddenTokens {
+          #expect(
+            !view.fileName.contains(token),
+            "Leaked \(token) in fileName for \(syntheticName): \(view.fileName)")
+          #expect(
+            !view.accessibilitySummaryLabel.contains(token),
+            "Leaked \(token) in VoiceOver summary for \(syntheticName): \(view.accessibilitySummaryLabel)"
+          )
+          #expect(
+            !view.reconcileAccessibilityLabel.contains(token),
+            "Leaked \(token) in Reconcile label for \(syntheticName): \(view.reconcileAccessibilityLabel)"
+          )
+        }
+      }
+    }
+
+    // 4. Ordinary filenames remain preserved across declaration and file metadata.
+    let ordinaryCases: [(input: String, expected: String)] = [
+      ("quarterly-report.pdf", "quarterly-report.pdf"),
+      ("/Users/alice/Private/quarterly-report.pdf", "quarterly-report.pdf"),
+      ("field-notes.txt", "field-notes.txt"),
+      ("Project Notes (2026).docx", "Project Notes (2026).docx"),
+      ("weekly-digest.pdf", "weekly-digest.pdf"),
+      ("Daily Digest (2026).pdf", "Daily Digest (2026).pdf"),
+      ("basic-overview.pdf", "basic-overview.pdf"),
+      ("icon@2x.png", "icon@2x.png"),
+      ("hero@3x.webp", "hero@3x.webp"),
+      ("Q4-Transport-Security-Spec.pdf", "Q4-Transport-Security-Spec.pdf"),
+      ("us-west-2b-host-ed25519.pub", "us-west-2b-host-ed25519.pub"),
+    ]
+    for (idx, item) in ordinaryCases.enumerated() {
+      let declJournal = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_95000000-0000-0000-0000-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: "upload",
+        declaration: .object(["name": .string(item.input)]),
+        failure: nil
+      )
+      let fileJournal = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_96000000-0000-0000-0000-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: "download",
+        declaration: .object([:]),
+        file: .object(["name": .string(item.input)]),
+        failure: nil
+      )
+      #expect(InterruptedTransferPresentation(journal: declJournal).fileName == item.expected)
+      #expect(InterruptedTransferPresentation(journal: fileJournal).fileName == item.expected)
+    }
   }
 
   @Test

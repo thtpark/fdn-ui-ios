@@ -865,6 +865,8 @@ final class FoundationUITests: XCTestCase {
     let longID = "ui_44444444-4444-4444-4444-444444444444"
     let spacedID = "ui_55555555-5555-5555-5555-555555555555"
     let shortBearerID = "ui_66666666-6666-6666-6666-666666666666"
+    let credDeclID = "ui_77777777-7777-7777-7777-777777777777"
+    let credFileID = "ui_88888888-8888-8888-8888-888888888888"
     let longFileName =
       "extremely_long_audit_artifact_filename_for_recovery_strip_wrapping_and_middle_truncation_verification_2026_final_v2.pdf"
     let longFailure =
@@ -931,6 +933,25 @@ final class FoundationUITests: XCTestCase {
         "failure": "Relay rejected Bearer abc123",
         "createRetainedLocalFile": true,
       ],
+      [
+        "id": credDeclID,
+        "direction": "upload",
+        "name": "Basic demo",
+        "mediaType": "text/plain",
+        "contentUTF8": "credential-declaration-name-disposable-fixture",
+        "failure": "Transfer source does not identify retained private content.",
+        "createRetainedLocalFile": true,
+      ],
+      [
+        "id": credFileID,
+        "direction": "download",
+        "name": "Negotiate demo9",
+        "mediaType": "text/plain",
+        "contentUTF8": "credential-file-metadata-disposable-fixture",
+        "fileID": "file_d0710000000000000000000000000008",
+        "omitDeclarationName": true,
+        "createRetainedLocalFile": true,
+      ],
     ]
 
     func writeControl(
@@ -979,6 +1000,7 @@ final class FoundationUITests: XCTestCase {
       "/private/var", "Secret", "ghp_1234567890",
       "Quarterly", "Plans", "Plans/notes.txt", "/notes.txt",
       "Bearer", "abc123", "xy9",
+      "Basic demo", "Basic", "Negotiate", "demo9",
     ]
 
     func assertNoSecretsOrPrivatePaths(in app: XCUIApplication) {
@@ -1025,6 +1047,12 @@ final class FoundationUITests: XCTestCase {
     let shortBearerSummary = app.descendants(matching: .any)[
       "interrupted-transfer-summary-\(shortBearerID)"
     ].firstMatch
+    let credDeclSummary = app.descendants(matching: .any)[
+      "interrupted-transfer-summary-\(credDeclID)"
+    ].firstMatch
+    let credFileSummary = app.descendants(matching: .any)[
+      "interrupted-transfer-summary-\(credFileID)"
+    ].firstMatch
 
     XCTAssertTrue(uploadSummary.waitForExistence(timeout: 5))
     XCTAssertTrue(downloadSummary.exists)
@@ -1032,6 +1060,8 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(longSummary.exists)
     XCTAssertTrue(spacedSummary.exists)
     XCTAssertTrue(shortBearerSummary.exists)
+    XCTAssertTrue(credDeclSummary.exists)
+    XCTAssertTrue(credFileSummary.exists)
 
     XCTAssertEqual(
       uploadSummary.label,
@@ -1064,6 +1094,19 @@ final class FoundationUITests: XCTestCase {
       absentSummary.label,
       "Interrupted download, field-notes.txt. Interrupted before completion; no failure reason recorded."
     )
+    XCTAssertEqual(
+      credDeclSummary.label,
+      "Interrupted upload, Unnamed file. Transfer source does not identify retained private content."
+    )
+    XCTAssertEqual(
+      credFileSummary.label,
+      "Interrupted download, Unnamed file. Interrupted before completion; no failure reason recorded."
+    )
+    XCTAssertFalse(credDeclSummary.label.contains("Basic"), credDeclSummary.label)
+    XCTAssertFalse(credFileSummary.label.contains("Negotiate"), credFileSummary.label)
+    XCTAssertTrue(app.staticTexts["Unnamed file"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Basic demo"].exists)
+    XCTAssertFalse(app.staticTexts["Negotiate demo9"].exists)
 
     XCTAssertTrue(
       longSummary.label.hasPrefix("Interrupted upload, extremely_long_"), longSummary.label)
@@ -1080,17 +1123,22 @@ final class FoundationUITests: XCTestCase {
     let spacedButton = app.buttons["interrupted-transfer-reconcile-\(spacedID)"].firstMatch
     let shortBearerButton = app.buttons["interrupted-transfer-reconcile-\(shortBearerID)"]
       .firstMatch
+    let credDeclButton = app.buttons["interrupted-transfer-reconcile-\(credDeclID)"].firstMatch
+    let credFileButton = app.buttons["interrupted-transfer-reconcile-\(credFileID)"].firstMatch
 
     XCTAssertEqual(uploadButton.label, "Reconcile upload for quarterly-report.pdf")
     XCTAssertEqual(downloadButton.label, "Reconcile download for quarterly-report.pdf")
     XCTAssertEqual(absentButton.label, "Reconcile download for field-notes.txt")
     XCTAssertEqual(spacedButton.label, "Reconcile upload for sync-manifest.json")
     XCTAssertEqual(shortBearerButton.label, "Reconcile download for audit-summary.txt")
+    XCTAssertEqual(credDeclButton.label, "Reconcile upload for Unnamed file")
+    XCTAssertEqual(credFileButton.label, "Reconcile download for Unnamed file")
     XCTAssertTrue(longButton.label.hasPrefix("Reconcile upload for extremely_long_"))
     XCTAssertTrue(longButton.label.hasSuffix(".pdf"))
 
     for button in [
       uploadButton, downloadButton, absentButton, longButton, spacedButton, shortBearerButton,
+      credDeclButton, credFileButton,
     ] {
       XCTAssertFalse(button.isEnabled, "Reconcile must be disabled when manual writes are off.")
     }
@@ -1103,6 +1151,11 @@ final class FoundationUITests: XCTestCase {
 
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - disabled writes and VoiceOver labels", app: app)
+
+    ensureButtonHittable(credFileButton, in: strip)
+    XCTAssertGreaterThan(credDeclSummary.frame.height, 0)
+    XCTAssertGreaterThan(credFileSummary.frame.height, 0)
+    capture("Files recovery strip - credential filename fallback", app: app)
 
     // 2. Relaunch in manual mode with simulated credential-only and spaced-path retry failures.
     try writeControl(
@@ -1117,6 +1170,7 @@ final class FoundationUITests: XCTestCase {
 
     for button in [
       uploadButton, downloadButton, absentButton, longButton, spacedButton, shortBearerButton,
+      credDeclButton, credFileButton,
     ] {
       XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     }
@@ -1200,18 +1254,22 @@ final class FoundationUITests: XCTestCase {
     XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
     XCTAssertFalse(uploadSummary.label.contains("notes.txt"), uploadSummary.label)
 
-    // All 6 interrupted transfers remain retained after retry failures.
-    for id in [shortBearerID, longID, absentID, uploadID, downloadID, spacedID] {
+    // All 8 interrupted transfers remain retained after retry failures.
+    for id in [
+      shortBearerID, longID, absentID, uploadID, downloadID, spacedID, credDeclID, credFileID,
+    ] {
       XCTAssertTrue(
         app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch.exists)
     }
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - sanitized retry failure", app: app)
 
-    // 3. Clear the simulated failure and verify reconciling all 6 journals clears the strip.
+    // 3. Clear the simulated failure and verify reconciling all 8 journals clears the strip.
     try writeControl(mode: "manual", failResumeMessage: nil)
 
-    for id in [shortBearerID, longID, absentID, uploadID, downloadID, spacedID] {
+    for id in [
+      shortBearerID, longID, absentID, uploadID, downloadID, spacedID, credDeclID, credFileID,
+    ] {
       let row = app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch
       let button = app.buttons["interrupted-transfer-reconcile-\(id)"].firstMatch
       ensureButtonHittable(button, in: strip)
@@ -1226,6 +1284,9 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["audit-summary.txt"].firstMatch.exists)
     XCTAssertTrue(app.staticTexts["field-notes.txt"].firstMatch.exists)
     XCTAssertTrue(app.staticTexts["sync-manifest.json"].firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["Unnamed file"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.staticTexts["Basic demo"].exists)
+    XCTAssertFalse(app.staticTexts["Negotiate demo9"].exists)
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - cleared after reconciliation", app: app)
   }
