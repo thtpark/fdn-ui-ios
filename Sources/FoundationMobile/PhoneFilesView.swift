@@ -8,6 +8,7 @@
 
   struct PhoneFilesView: View {
     let session: MobileSession
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("foundation.mobile.files.viewMode") private var viewModeRaw =
       SharedFileViewMode.icons.rawValue
     @State private var location: SharedFileLocation = .all
@@ -22,6 +23,7 @@
     @State private var deletingItem: SharedFileItem?
     @State private var uploading = false
     @State private var failure: String?
+    @State private var retryFailures: [String: String] = [:]
 
     private var model: AppModel { session.model }
 
@@ -54,7 +56,25 @@
     }
 
     private var incompleteTransfers: [FileTransferJournal] {
-      model.transferJournals.filter { !$0.complete }
+      InterruptedTransferPresentation.sorted(journals: model.transferJournals)
+    }
+
+    private var canReconcileTransfers: Bool {
+      session.manualAvailable && !model.writing && !session.preview
+    }
+
+    private var reconcileDisabledNotice: String? {
+      guard !canReconcileTransfers, !model.writing else { return nil }
+      if session.preview {
+        return "Preview mode — file reconciliation is disabled."
+      }
+      if !model.connected {
+        return "Connect in manual mode to reconcile interrupted transfers."
+      }
+      if model.actor?.mode != "manual" {
+        return "Switch to manual mode to reconcile interrupted transfers."
+      }
+      return "Manual writes are currently unavailable."
     }
 
     var body: some View {
@@ -62,9 +82,10 @@
         locationBar
         Divider()
         if let failure {
-          PhoneError(text: failure)
+          PhoneError(text: InterruptedTransferPresentation.sanitizeErrorText(failure))
             .padding(.horizontal, 16)
             .padding(.top, 8)
+            .accessibilityIdentifier("phone-files-error-banner")
         }
         if !incompleteTransfers.isEmpty {
           interruptedTransfersStrip
@@ -139,7 +160,7 @@
         case .success(let urls):
           Task { await uploadURLs(urls) }
         case .failure(let error):
-          failure = error.localizedDescription
+          failure = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
         }
       }
       .photosPicker(
@@ -200,7 +221,7 @@
         do {
           try await model.refreshTransfers()
         } catch {
-          failure = error.localizedDescription
+          failure = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
         }
       }
     }
@@ -235,31 +256,150 @@
     }
 
     private var interruptedTransfersStrip: some View {
+      ViewThatFits(in: .vertical) {
+        interruptedTransfersList
+        ScrollView(.vertical) {
+          interruptedTransfersList
+        }
+        .frame(maxHeight: 280)
+      }
+      .background(Color.orange.opacity(0.10))
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("phone-files-interrupted-transfers-strip")
+    }
+
+    private var interruptedTransfersList: some View {
       VStack(alignment: .leading, spacing: 8) {
+        if let disabledNotice = reconcileDisabledNotice {
+          Label(disabledNotice, systemImage: "lock.fill")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("interrupted-transfers-disabled-notice")
+        }
         ForEach(incompleteTransfers) { journal in
-          HStack {
-            Text(journal.declaration["name"]?.string ?? "Interrupted transfer")
-              .font(.footnote.weight(.medium))
-            Spacer()
-            Button("Reconcile") {
-              Task {
-                do {
-                  try await model.resumeTransfer(journal)
-                  await model.load(query, reset: true)
-                } catch {
-                  failure = error.localizedDescription
-                }
-              }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(!session.manualAvailable || model.writing)
-          }
+          let presentation = InterruptedTransferPresentation(
+            journal: journal,
+            retryFailureOverride: retryFailures[journal.id]
+          )
+          interruptedTransferRow(journal: journal, presentation: presentation)
         }
       }
       .padding(.horizontal, 16)
-      .padding(.vertical, 8)
-      .background(Color.orange.opacity(0.10))
+      .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private func interruptedTransferRow(
+      journal: FileTransferJournal,
+      presentation: InterruptedTransferPresentation
+    ) -> some View {
+      Group {
+        if dynamicTypeSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: 8) {
+            interruptedTransferSummary(journal: journal, presentation: presentation)
+            interruptedTransferButton(journal: journal, presentation: presentation)
+          }
+        } else {
+          HStack(alignment: .center, spacing: 12) {
+            interruptedTransferSummary(journal: journal, presentation: presentation)
+            interruptedTransferButton(journal: journal, presentation: presentation)
+          }
+        }
+      }
+      .padding(10)
+      .background(
+        Color(.secondarySystemGroupedBackground).opacity(0.90),
+        in: RoundedRectangle(cornerRadius: 10)
+      )
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("interrupted-transfer-row-\(journal.id)")
+    }
+
+    private func interruptedTransferSummary(
+      journal: FileTransferJournal,
+      presentation: InterruptedTransferPresentation
+    ) -> some View {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 6) {
+          Label(
+            presentation.direction.badgeTitle,
+            systemImage: presentation.direction.symbolName
+          )
+          .font(.caption2.weight(.semibold))
+          .foregroundStyle(.orange)
+          .padding(.horizontal, 7)
+          .padding(.vertical, 2)
+          .background(Color.orange.opacity(0.16), in: Capsule())
+
+          Text(presentation.fileName)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.primary)
+            .lineLimit(2)
+            .truncationMode(.middle)
+        }
+        Text(presentation.reason)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(3)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .ignore)
+      .accessibilityAddTraits(.isStaticText)
+      .accessibilityLabel(presentation.accessibilitySummaryLabel)
+      .accessibilityIdentifier("interrupted-transfer-summary-\(journal.id)")
+    }
+
+    private func interruptedTransferButton(
+      journal: FileTransferJournal,
+      presentation: InterruptedTransferPresentation
+    ) -> some View {
+      Button {
+        Task { await reconcile(journal) }
+      } label: {
+        Text("Reconcile")
+          .font(.footnote.weight(.semibold))
+          .frame(minWidth: 44, minHeight: 36)
+      }
+      .buttonStyle(.bordered)
+      .frame(minWidth: 44, minHeight: 44)
+      .fixedSize()
+      .disabled(!canReconcileTransfers)
+      .accessibilityLabel(presentation.reconcileAccessibilityLabel)
+      .accessibilityHint(reconcileAccessibilityHint(for: presentation))
+      .accessibilityInputLabels(["Reconcile", presentation.reconcileAccessibilityLabel])
+      .accessibilityIdentifier("interrupted-transfer-reconcile-\(journal.id)")
+    }
+
+    private func reconcileAccessibilityHint(for presentation: InterruptedTransferPresentation)
+      -> String
+    {
+      if canReconcileTransfers {
+        return "Resumes or verifies this interrupted \(presentation.direction.actionNoun)."
+      }
+      if session.preview {
+        return "Unavailable in preview mode."
+      }
+      if model.writing {
+        return "Wait for the active operation to finish."
+      }
+      return "Requires an active connection in manual mode."
+    }
+
+    private func reconcile(_ journal: FileTransferJournal) async {
+      failure = nil
+      retryFailures.removeValue(forKey: journal.id)
+      do {
+        try await model.resumeTransfer(journal)
+        retryFailures.removeValue(forKey: journal.id)
+        failure = nil
+        await model.load(query, reset: true)
+      } catch {
+        let safeMessage = InterruptedTransferPresentation.sanitizeErrorText(
+          error.localizedDescription)
+        retryFailures[journal.id] = safeMessage
+        failure = safeMessage
+      }
     }
 
     @ViewBuilder
@@ -431,7 +571,7 @@
         do {
           _ = try await model.uploadFile(source: url, mediaType: mime)
         } catch {
-          failure = error.localizedDescription
+          failure = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
           break
         }
       }
@@ -456,7 +596,7 @@
           defer { try? FileManager.default.removeItem(at: tempURL) }
           _ = try await model.uploadFile(source: tempURL, mediaType: mime)
         } catch {
-          failure = error.localizedDescription
+          failure = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
           break
         }
       }
@@ -475,7 +615,7 @@
             revision: item.revision))
         await model.load(query, reset: true)
       } catch {
-        failure = error.localizedDescription
+        failure = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
       }
     }
   }

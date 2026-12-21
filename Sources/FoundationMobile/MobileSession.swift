@@ -16,6 +16,7 @@ public final class MobileSession {
   public private(set) var model: AppModel
   public let preview: Bool
   public let screenshots: Bool
+  public let transferFixture: Bool
   public let screenshotPage: String?
   public let root: URL
   let navigation = MobileNavigation()
@@ -41,11 +42,13 @@ public final class MobileSession {
   @ObservationIgnored private let suppliedChatModelClient: (any ChatModelClient)?
   private let store: PrivateStore
   private let settings: ConnectionSettings
-  private var usesMockTransport: Bool { preview || screenshots }
+  private let fixtureSeedDirectory: URL?
+  private var usesMockTransport: Bool { preview || screenshots || transferFixture }
 
   public init(
     preview: Bool = false,
     screenshots: Bool = false,
+    transferFixture: Bool = false,
     screenshotPage: String? = nil,
     root: URL? = nil,
     client: (any AgentCLI)? = nil,
@@ -54,6 +57,7 @@ public final class MobileSession {
   ) {
     self.preview = preview
     self.screenshots = screenshots
+    self.transferFixture = transferFixture
     self.screenshotPage = screenshotPage
     if screenshots {
       if screenshotPage == "home" || screenshotPage == "tasks-focus" {
@@ -67,7 +71,7 @@ public final class MobileSession {
           SharedFileViewMode.icons.rawValue, forKey: "foundation.mobile.files.viewMode")
       }
     }
-    let mockMode = preview || screenshots
+    let mockMode = preview || screenshots || transferFixture
     let previewFixtureDirectory: URL? = {
       guard preview, !screenshots, root == nil,
         let raw = ProcessInfo.processInfo.environment["FDN_PREVIEW_FIXTURE_DIR"],
@@ -75,8 +79,17 @@ public final class MobileSession {
       else { return nil }
       return URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath()
     }()
+    let transferFixtureDirectory: URL? = {
+      guard transferFixture, !preview, !screenshots, root == nil,
+        let raw = ProcessInfo.processInfo.environment["FDN_TRANSFER_FIXTURE_DIR"],
+        !raw.isEmpty
+      else { return nil }
+      return URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath()
+    }()
+    self.fixtureSeedDirectory = transferFixtureDirectory ?? previewFixtureDirectory
     let location =
       root
+      ?? transferFixtureDirectory?.appendingPathComponent("AppRoot", isDirectory: true)
       ?? previewFixtureDirectory?.appendingPathComponent("AppRoot", isDirectory: true)
       ?? (mockMode
         ? FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
@@ -90,7 +103,7 @@ public final class MobileSession {
     } else if screenshots {
       resolvedCredentials = InMemoryMobileChatCredentialStore(
         initial: AppStoreDemoData.credentialConfigs)
-    } else if preview {
+    } else if preview || transferFixture {
       resolvedCredentials = InMemoryMobileChatCredentialStore()
     } else {
       resolvedCredentials = KeychainMobileChatCredentialStore()
@@ -105,13 +118,14 @@ public final class MobileSession {
       client
       ?? (screenshots
         ? AppStoreDemoCLI()
-        : previewFixtureDirectory.map { PreviewFixtureNoteCLI(directory: $0) })
+        : transferFixtureDirectory.map { TransferRecoveryFixtureCLI(directory: $0) }
+          ?? previewFixtureDirectory.map { PreviewFixtureNoteCLI(directory: $0) })
     let resolvedChatClient: (any ChatModelClient)?
     if let chatModelClient {
       resolvedChatClient = chatModelClient
     } else if screenshots {
       resolvedChatClient = AppStoreDemoChatModelClient()
-    } else if preview {
+    } else if preview || transferFixture {
       resolvedChatClient = nil
     } else {
       resolvedChatClient = MobileChatModelClient(credentialStore: resolvedCredentials)
@@ -302,6 +316,10 @@ public final class MobileSession {
         if screenshots && !appliedScreenshotPage {
           try await AppStoreDemoData.seedStore(
             store, settings: settings, now: Int64(Date().timeIntervalSince1970))
+        }
+        if let fixtureSeedDirectory {
+          try await TransferRecoveryFixtureCLI.seedStoreIfNeeded(
+            store: store, settings: settings, directory: fixtureSeedDirectory)
         }
         model.setVisible(true)
         model.sceneForeground = foreground

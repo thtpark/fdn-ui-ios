@@ -1409,6 +1409,224 @@ struct AdaptiveMobileTests {
     await session.close()
   }
 
+  @Test
+  func interruptedTransferPresentationDistinguishesSameNameDirectionsAndRedactsPathsAndCredentials()
+    throws
+  {
+    let binding = try IdentityBinding(TransferRecoveryFixtureCLI.identityJSON())
+    let settings = ConnectionSettings(
+      executable: "/embedded/FoundationRuntime",
+      configuration: "/tmp/runtime/config.json")
+
+    let sameNameUpload = try TransferRecoveryFixtureCLI.makeJournal(
+      id: "ui_11111111-1111-1111-1111-111111111111",
+      binding: binding,
+      settings: settings,
+      direction: "upload",
+      declaration: .object(["name": .string("/Users/alice/Private/quarterly-report.pdf")]),
+      source: "source_ui_11111111-1111-1111-1111-111111111111",
+      failure:
+        "Chunk upload failed for /Users/alice/.foundation/workspaces/secret/source_ui_11111111-1111-1111-1111-111111111111 with Authorization: Bearer sk-live-secret1234567890abcdef and password=hunter2pass"
+    )
+    let sameNameDownload = try TransferRecoveryFixtureCLI.makeJournal(
+      id: "ui_22222222-2222-2222-2222-222222222222",
+      binding: binding,
+      settings: settings,
+      direction: "download",
+      declaration: .object(["name": .string("quarterly-report.pdf")]),
+      file: .object(["name": .string("quarterly-report.pdf")]),
+      failure:
+        "Receipt rejected at /var/mobile/Containers/Data/Application/9F2A-SECRET/Library/Application Support/FoundationMobile/Drafts/file.bin via https://founder:topsecretpw@relay.fdn.local/v1/files?token=tok_998877&sig=abcd1234 --api-key AIzaSyTestKey1234567890123456"
+    )
+    let absentReasonDownload = try TransferRecoveryFixtureCLI.makeJournal(
+      id: "ui_33333333-3333-3333-3333-333333333333",
+      binding: binding,
+      settings: settings,
+      direction: "download",
+      declaration: .object(["name": .string("field-notes.txt")]),
+      failure: "   \n\t  "
+    )
+    let longName =
+      "extremely_long_audit_artifact_filename_for_recovery_strip_wrapping_and_middle_truncation_verification_2026_final_v2.pdf"
+    let longFailure =
+      "Chunk receipt does not match the exact bytes/offset during HTTP/1.1 503 retry: "
+      + String(repeating: "upstream gateway timed out while verifying chunk digest ", count: 6)
+    let longUpload = try TransferRecoveryFixtureCLI.makeJournal(
+      id: "ui_44444444-4444-4444-4444-444444444444",
+      binding: binding,
+      settings: settings,
+      direction: "upload",
+      declaration: .object(["name": .string(longName)]),
+      failure: longFailure
+    )
+    var completedJournal = sameNameUpload
+    completedJournal.complete = true
+
+    let ordered = InterruptedTransferPresentation.sorted(
+      journals: [
+        sameNameDownload, completedJournal, longUpload, sameNameUpload, absentReasonDownload,
+      ]
+    )
+    #expect(ordered.count == 4)
+    // extremely_long_... comes first alphabetically, then field-notes.txt, then same-name upload before download.
+    #expect(
+      ordered.map(\.id) == [
+        longUpload.id,
+        absentReasonDownload.id,
+        sameNameUpload.id,
+        sameNameDownload.id,
+      ])
+
+    let uploadView = InterruptedTransferPresentation(journal: sameNameUpload)
+    let downloadView = InterruptedTransferPresentation(journal: sameNameDownload)
+    #expect(uploadView.direction == .upload)
+    #expect(downloadView.direction == .download)
+    #expect(uploadView.direction.badgeTitle == "Upload")
+    #expect(downloadView.direction.badgeTitle == "Download")
+    #expect(uploadView.fileName == "quarterly-report.pdf")
+    #expect(downloadView.fileName == "quarterly-report.pdf")
+    #expect(uploadView.reconcileAccessibilityLabel == "Reconcile upload for quarterly-report.pdf")
+    #expect(
+      downloadView.reconcileAccessibilityLabel == "Reconcile download for quarterly-report.pdf")
+    #expect(uploadView.accessibilitySummaryLabel != downloadView.accessibilitySummaryLabel)
+    #expect(
+      uploadView.accessibilitySummaryLabel.hasPrefix("Interrupted upload, quarterly-report.pdf."))
+    #expect(
+      downloadView.accessibilitySummaryLabel.hasPrefix(
+        "Interrupted download, quarterly-report.pdf."))
+
+    for leaked in [
+      "/Users", "alice", ".foundation", "source_ui_", "sk-live-secret", "hunter2pass",
+      "/var/mobile", "9F2A-SECRET", "Application Support", "FoundationMobile",
+      "topsecretpw", "tok_998877", "abcd1234", "AIzaSyTestKey",
+    ] {
+      #expect(!uploadView.reason.contains(leaked), "Leaked \(leaked) in: \(uploadView.reason)")
+      #expect(!downloadView.reason.contains(leaked), "Leaked \(leaked) in: \(downloadView.reason)")
+      #expect(!uploadView.fileName.contains(leaked))
+    }
+    #expect(uploadView.reason.contains("[local path]"))
+    #expect(uploadView.reason.contains("[redacted"))
+    #expect(downloadView.reason.contains("[local path]"))
+    #expect(downloadView.reason.contains("https://[redacted credential]@relay.fdn.local/v1/files"))
+
+    let absentView = InterruptedTransferPresentation(journal: absentReasonDownload)
+    #expect(!absentView.hasRecordedFailure)
+    #expect(absentView.reason == InterruptedTransferPresentation.absentReasonFallback)
+    #expect(
+      absentView.accessibilitySummaryLabel
+        == "Interrupted download, field-notes.txt. \(InterruptedTransferPresentation.absentReasonFallback)"
+    )
+
+    let longView = InterruptedTransferPresentation(journal: longUpload)
+    #expect(longView.fileName.count <= InterruptedTransferPresentation.maxFileNameCharacters)
+    #expect(longView.fileName.contains("…"))
+    #expect(longView.fileName.hasSuffix(".pdf"))
+    #expect(longView.reason.count <= InterruptedTransferPresentation.maxReasonCharacters)
+    #expect(longView.reason.hasSuffix("…"))
+    // Non-path slashes like bytes/offset and HTTP/1.1 must remain readable.
+    #expect(longView.reason.contains("bytes/offset"))
+    #expect(longView.reason.contains("HTTP/1.1"))
+  }
+
+  @Test
+  func transferRecoveryFixtureLifecycleCoversDisabledWritesRetryFailureAndSuccessfulClearing()
+    async throws
+  {
+    let fixtureRoot = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: fixtureRoot) }
+    let appRoot = fixtureRoot.appendingPathComponent("AppRoot", isDirectory: true)
+    let controlURL = fixtureRoot.appendingPathComponent("transfer_fixture.json", isDirectory: false)
+
+    let initialControl = TransferFixtureControl(
+      mode: "ai",
+      failResumeMessage: nil,
+      seedJournals: [
+        .init(
+          id: "ui_11111111-1111-1111-1111-111111111111",
+          direction: "upload",
+          name: "quarterly-report.pdf",
+          mediaType: "application/pdf",
+          contentUTF8: "upload-bytes-for-quarterly-report",
+          fileID: nil,
+          failure: "Interrupted at /Users/alice/private/quarterly-report.pdf",
+          createRetainedLocalFile: true
+        ),
+        .init(
+          id: "ui_22222222-2222-2222-2222-222222222222",
+          direction: "download",
+          name: "quarterly-report.pdf",
+          mediaType: "application/pdf",
+          contentUTF8: "download-bytes-for-quarterly-report",
+          fileID: "file_d0710000000000000000000000000002",
+          failure: nil,
+          createRetainedLocalFile: true
+        ),
+      ]
+    )
+    try JSONEncoder().encode(initialControl).write(to: controlURL, options: .atomic)
+
+    let cli = TransferRecoveryFixtureCLI(directory: fixtureRoot)
+    let settings = ConnectionSettings(
+      executable: "/embedded/FoundationRuntime",
+      configuration: appRoot.appendingPathComponent("Runtime/config.json").path)
+    let store = PrivateStore(root: appRoot.appendingPathComponent("Drafts", isDirectory: true))
+    try await TransferRecoveryFixtureCLI.seedStoreIfNeeded(
+      store: store, settings: settings, directory: fixtureRoot)
+
+    let session = MobileSession(transferFixture: true, root: appRoot, client: cli)
+    await session.activate()
+    try await session.model.refreshTransfers()
+    #expect(!session.manualAvailable, "AI mode must disable manual transfer reconciliation writes.")
+    #expect(
+      InterruptedTransferPresentation.sorted(journals: session.model.transferJournals).count == 2)
+
+    // Switch to manual mode with a simulated retry failure containing a private path and token.
+    var failingControl = initialControl
+    failingControl.mode = "manual"
+    failingControl.failResumeMessage =
+      "Relay write failed for /private/var/mobile/Secret/stage.bin with token=ghp_1234567890abcdef1234567890"
+    try JSONEncoder().encode(failingControl).write(to: controlURL, options: .atomic)
+    await session.model.refreshCurrent()
+    await session.model.load(ReadQuery(.status))
+    for _ in 0..<40 where !session.manualAvailable {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(session.manualAvailable)
+
+    let journalsBeforeRetry = InterruptedTransferPresentation.sorted(
+      journals: session.model.transferJournals)
+    let uploadJournal = try #require(journalsBeforeRetry.first { $0.direction == "upload" })
+    do {
+      try await session.model.resumeTransfer(uploadJournal)
+      Issue.record("Expected simulated retry failure.")
+    } catch {
+      let sanitized = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
+      #expect(!sanitized.contains("/private/var"))
+      #expect(!sanitized.contains("Secret"))
+      #expect(!sanitized.contains("ghp_1234567890"))
+      #expect(sanitized.contains("[local path]"))
+      #expect(sanitized.contains("token=[redacted]"))
+    }
+    #expect(
+      InterruptedTransferPresentation.sorted(journals: session.model.transferJournals).count == 2)
+
+    // Clear failure and verify both upload and download reconcile and clear from incomplete list.
+    var healthyControl = failingControl
+    healthyControl.failResumeMessage = nil
+    try JSONEncoder().encode(healthyControl).write(to: controlURL, options: .atomic)
+
+    for journal in InterruptedTransferPresentation.sorted(journals: session.model.transferJournals)
+    {
+      try await session.model.resumeTransfer(journal)
+    }
+    #expect(
+      InterruptedTransferPresentation.sorted(journals: session.model.transferJournals).isEmpty)
+    #expect(session.model.transferJournals.count == 2)
+    #expect(session.model.transferJournals.allSatisfy { $0.complete })
+
+    await session.close()
+  }
+
   private func makeFixtureNote(
     scope: String, targetID: String, revision: Int64, content: String
   ) -> JSONValue {
