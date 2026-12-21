@@ -2345,6 +2345,220 @@ struct AdaptiveMobileTests {
     await session.close()
   }
 
+  @Test
+  func deviceCopyAndDefaultNamesMatchPadAndPhoneIdioms() async throws {
+    let padCopy = MobileDeviceCopy(idiom: .pad)
+    #expect(padCopy.deviceNoun == "iPad")
+    #expect(padCopy.symbolName == "ipad")
+    #expect(padCopy.defaultDeviceName == "Founder iPad")
+    #expect(padCopy.prepareKeysSectionTitle == "Prepare independent iPad keys")
+    #expect(padCopy.thisDeviceSectionTitle == "This iPad")
+    #expect(padCopy.messageHistorySubtitle == "History on this iPad")
+    #expect(padCopy.emptySavedChatsMessage == "No saved chats on this iPad.")
+    #expect(padCopy.deleteLocalChatMessage == "Removes this local conversation from this iPad.")
+    #expect(padCopy.configureChatProviderTitle == "Configure an AI provider on this iPad")
+    #expect(padCopy.configureChatProviderDetail.contains("this iPad's Keychain"))
+    #expect(!padCopy.configureChatProviderDetail.contains("iPhone"))
+    #expect(padCopy.keychainStorageFootnote.contains("this iPad's Keychain"))
+    #expect(!padCopy.keychainStorageFootnote.contains("iPhone"))
+    #expect(padCopy.workerSignInGuideText.contains("from this iPad:"))
+    #expect(!padCopy.workerSignInGuideText.contains("iPhone"))
+    #expect(padCopy.libraryLocalSectionTitle == "On this iPad")
+    #expect(padCopy.privateKnowledgeTitle == "Private to this iPad")
+
+    let phoneCopy = MobileDeviceCopy(idiom: .phone)
+    #expect(phoneCopy.deviceNoun == "iPhone")
+    #expect(phoneCopy.symbolName == "iphone")
+    #expect(phoneCopy.defaultDeviceName == "Founder iPhone")
+    #expect(phoneCopy.prepareKeysSectionTitle == "Prepare independent iPhone keys")
+    #expect(phoneCopy.thisDeviceSectionTitle == "This iPhone")
+    #expect(phoneCopy.messageHistorySubtitle == "History on this iPhone")
+    #expect(phoneCopy.emptySavedChatsMessage == "No saved chats on this iPhone.")
+    #expect(
+      phoneCopy.deleteLocalChatMessage == "Removes this local conversation from this iPhone.")
+    #expect(phoneCopy.configureChatProviderTitle == "Configure an AI provider on this iPhone")
+    #expect(phoneCopy.configureChatProviderDetail.contains("this iPhone's Keychain"))
+    #expect(!phoneCopy.configureChatProviderDetail.contains("iPad"))
+    #expect(phoneCopy.keychainStorageFootnote.contains("this iPhone's Keychain"))
+    #expect(!phoneCopy.keychainStorageFootnote.contains("iPad"))
+    #expect(phoneCopy.workerSignInGuideText.contains("from this iPhone:"))
+    #expect(!phoneCopy.workerSignInGuideText.contains("iPad"))
+    #expect(phoneCopy.libraryLocalSectionTitle == "On this iPhone")
+    #expect(phoneCopy.privateKnowledgeTitle == "Private to this iPhone")
+
+    let padRoot = try fixtureDirectory()
+    let phoneRoot = try fixtureDirectory()
+    defer {
+      try? FileManager.default.removeItem(at: padRoot)
+      try? FileManager.default.removeItem(at: phoneRoot)
+    }
+
+    let padSession = MobileSession(
+      preview: true, root: padRoot, client: PreviewCLI(), deviceIdiom: .pad)
+    #expect(padSession.deviceIdiom == .pad)
+    #expect(padSession.deviceName == "Founder iPad")
+    padSession.navigation.navigateFromChat(section: .knowledge, model: padSession.model)
+    #expect(padSession.navigation.tab == .library)
+    #expect(
+      padSession.navigation[path: .library] == [
+        .records(ReadQuery(.knowledge), title: "Private to this iPad")
+      ])
+
+    let phoneSession = MobileSession(
+      preview: true, root: phoneRoot, client: PreviewCLI(), deviceIdiom: .phone)
+    #expect(phoneSession.deviceIdiom == .phone)
+    #expect(phoneSession.deviceName == "Founder iPhone")
+    phoneSession.navigation.navigateFromChat(section: .knowledge, model: phoneSession.model)
+    #expect(phoneSession.navigation.tab == .library)
+    #expect(
+      phoneSession.navigation[path: .library] == [
+        .records(ReadQuery(.knowledge), title: "Private to this iPhone")
+      ])
+
+    await padSession.close()
+    await phoneSession.close()
+  }
+
+  @Test
+  func customDeviceNamePersistsBeforePreparationAcrossPadAndPhoneRelaunches() async throws {
+    let root = try fixtureDirectory().resolvingSymlinksInPath()
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let initialPad = MobileSession(root: root, deviceIdiom: .pad)
+    #expect(initialPad.deviceName == "Founder iPad")
+    initialPad.deviceName = "Elena's Studio iPad"
+    await initialPad.close()
+
+    let draftPath = root.appendingPathComponent("setup_device_name.json").path
+    let attrs = try FileManager.default.attributesOfItem(atPath: draftPath)
+    #expect((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+
+    let reopenedPad = MobileSession(root: root, deviceIdiom: .pad)
+    #expect(reopenedPad.deviceName == "Elena's Studio iPad")
+    await reopenedPad.close()
+
+    let reopenedPhone = MobileSession(root: root, deviceIdiom: .phone)
+    #expect(reopenedPhone.deviceName == "Elena's Studio iPad")
+    reopenedPhone.deviceName = "   "
+    await reopenedPhone.close()
+
+    #expect(!FileManager.default.fileExists(atPath: draftPath))
+    let resetPad = MobileSession(root: root, deviceIdiom: .pad)
+    #expect(resetPad.deviceName == "Founder iPad")
+    await resetPad.close()
+    let resetPhone = MobileSession(root: root, deviceIdiom: .phone)
+    #expect(resetPhone.deviceName == "Founder iPhone")
+    await resetPhone.close()
+  }
+
+  @Test
+  func enrolledAndPreparedIdentitiesPreserveExistingNamesOnPadAndPhoneUpgrade() async throws {
+    // 1. Fresh iPad prepares default "Founder iPad" and replays idempotently across relaunch.
+    let padRoot = try fixtureDirectory().resolvingSymlinksInPath()
+    defer { try? FileManager.default.removeItem(at: padRoot) }
+    let padSession = MobileSession(root: padRoot, deviceIdiom: .pad)
+    await padSession.activate()
+    #expect(padSession.deviceName == "Founder iPad")
+    await padSession.prepareIdentity()
+    #expect(padSession.setupError == nil)
+    let padRequestData = try #require(padSession.publicRequest)
+    let padRequest = try JSONDecoder().decode(JSONValue.self, from: padRequestData)
+    #expect(padRequest["name"]?.string == "Founder iPad")
+    await padSession.close()
+
+    let reopenedPad = MobileSession(root: padRoot, deviceIdiom: .pad)
+    await reopenedPad.activate()
+    #expect(reopenedPad.deviceName == "Founder iPad")
+    await reopenedPad.prepareIdentity()
+    #expect(reopenedPad.setupError == nil)
+    let replayedPad = try JSONDecoder().decode(
+      JSONValue.self, from: try #require(reopenedPad.publicRequest))
+    #expect(replayedPad == padRequest)
+    await reopenedPad.close()
+
+    // 2. Existing legacy identity prepared as "Founder iPhone" is preserved on iPad without conflict.
+    let legacyRoot = try fixtureDirectory().resolvingSymlinksInPath()
+    defer { try? FileManager.default.removeItem(at: legacyRoot) }
+    let legacyPhone = MobileSession(root: legacyRoot, deviceIdiom: .phone)
+    await legacyPhone.activate()
+    #expect(legacyPhone.deviceName == "Founder iPhone")
+    await legacyPhone.prepareIdentity()
+    let legacyRequest = try JSONDecoder().decode(
+      JSONValue.self, from: try #require(legacyPhone.publicRequest))
+    #expect(legacyRequest["name"]?.string == "Founder iPhone")
+    await legacyPhone.close()
+
+    let upgradedPad = MobileSession(root: legacyRoot, deviceIdiom: .pad)
+    await upgradedPad.activate()
+    #expect(upgradedPad.deviceName == "Founder iPhone")
+    await upgradedPad.prepareIdentity()
+    #expect(upgradedPad.setupError == nil)
+    let replayedLegacy = try JSONDecoder().decode(
+      JSONValue.self, from: try #require(upgradedPad.publicRequest))
+    #expect(replayedLegacy == legacyRequest)
+    await upgradedPad.close()
+
+    // 3. Custom prepared identity restores from private device.json even if public-request.json was removed.
+    let customRoot = try fixtureDirectory().resolvingSymlinksInPath()
+    defer { try? FileManager.default.removeItem(at: customRoot) }
+    let customPad = MobileSession(root: customRoot, deviceIdiom: .pad)
+    await customPad.activate()
+    customPad.deviceName = "Ops Field Tablet"
+    await customPad.prepareIdentity()
+    let customRequest = try JSONDecoder().decode(
+      JSONValue.self, from: try #require(customPad.publicRequest))
+    #expect(customRequest["name"]?.string == "Ops Field Tablet")
+    await customPad.close()
+
+    let exportedRequestURL =
+      customRoot
+      .appendingPathComponent("Runtime/exchange/public-request.json")
+    try FileManager.default.removeItem(at: exportedRequestURL)
+
+    let restoredCustom = MobileSession(root: customRoot, deviceIdiom: .pad)
+    await restoredCustom.activate()
+    #expect(restoredCustom.deviceName == "Ops Field Tablet")
+    await restoredCustom.prepareIdentity()
+    #expect(restoredCustom.setupError == nil)
+    let regeneratedCustom = try JSONDecoder().decode(
+      JSONValue.self, from: try #require(restoredCustom.publicRequest))
+    #expect(regeneratedCustom == customRequest)
+    await restoredCustom.close()
+
+    // 4. Enrolled identity in connection.json preserves its enrolled device_name across both idioms.
+    let enrolledRoot = try fixtureDirectory().resolvingSymlinksInPath()
+    defer { try? FileManager.default.removeItem(at: enrolledRoot) }
+    let identityDir = enrolledRoot.appendingPathComponent("Runtime/identity", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: identityDir, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    let connectionURL = identityDir.appendingPathComponent("connection.json")
+    let enrolledProfile = try JSONValue.object([
+      "identity": .object([
+        "agent_id": .string(PreviewIDs.mira),
+        "device_id": .string("device_11111111111111111111111111111111"),
+        "device_name": .string("Enrolled Founder iPad Pro"),
+        "instance_id": .string("foundation_test"),
+        "generation": .integer(1),
+      ])
+    ]).encoded()
+    FileManager.default.createFile(
+      atPath: connectionURL.path, contents: enrolledProfile,
+      attributes: [.posixPermissions: 0o600])
+
+    let enrolledPad = MobileSession(root: enrolledRoot, deviceIdiom: .pad)
+    #expect(enrolledPad.deviceName == "Enrolled Founder iPad Pro")
+    enrolledPad.deviceName = "Transient Unsaved Edit"
+    #expect(
+      !FileManager.default.fileExists(
+        atPath: enrolledRoot.appendingPathComponent("setup_device_name.json").path))
+    await enrolledPad.close()
+
+    let enrolledPhone = MobileSession(root: enrolledRoot, deviceIdiom: .phone)
+    #expect(enrolledPhone.deviceName == "Enrolled Founder iPad Pro")
+    await enrolledPhone.close()
+  }
+
   private func makeFixtureNote(
     scope: String, targetID: String, revision: Int64, content: String
   ) -> JSONValue {

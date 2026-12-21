@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import FoundationCore
 import Observation
@@ -19,14 +20,22 @@ public final class MobileSession {
   public let transferFixture: Bool
   public let screenshotPage: String?
   public let root: URL
-  let navigation = MobileNavigation()
+  public let deviceIdiom: MobileDeviceIdiom
+  public var deviceCopy: MobileDeviceCopy { MobileDeviceCopy(idiom: deviceIdiom) }
+  let navigation: MobileNavigation
   public private(set) var foreground = false
   public private(set) var backgrounded = false
   public private(set) var busy = false
   public private(set) var runtimeStatus: JSONValue?
   public var setupError: String?
   public var publicRequest: Data?
-  public var deviceName = "Founder iPhone"
+  public var deviceName: String {
+    didSet {
+      guard !suppressDeviceNamePersistence else { return }
+      persistCustomDeviceNameDraftIfNeeded(deviceName)
+    }
+  }
+  @ObservationIgnored private var suppressDeviceNamePersistence = false
   @ObservationIgnored private var runtime: NativeRuntime?
   @ObservationIgnored private var creatingRuntime: Task<NativeRuntime, any Error>?
   @ObservationIgnored private var phaseGeneration = UUID()
@@ -53,8 +62,12 @@ public final class MobileSession {
     root: URL? = nil,
     client: (any AgentCLI)? = nil,
     credentialStore: (any MobileChatCredentialStoring)? = nil,
-    chatModelClient: (any ChatModelClient)? = nil
+    chatModelClient: (any ChatModelClient)? = nil,
+    deviceIdiom: MobileDeviceIdiom? = nil
   ) {
+    let resolvedIdiom = deviceIdiom ?? MobileDeviceIdiom.current
+    self.deviceIdiom = resolvedIdiom
+    self.navigation = MobileNavigation(deviceIdiom: resolvedIdiom)
     self.preview = preview
     self.screenshots = screenshots
     self.transferFixture = transferFixture
@@ -87,16 +100,31 @@ public final class MobileSession {
       return URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath()
     }()
     self.fixtureSeedDirectory = transferFixtureDirectory ?? previewFixtureDirectory
+    let simulatorSetupDirectory: URL? = {
+      #if targetEnvironment(simulator)
+        guard !mockMode, root == nil,
+          let raw = ProcessInfo.processInfo.environment["FDN_SIMULATOR_SETUP_DIR"],
+          !raw.isEmpty
+        else { return nil }
+        return URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath()
+      #else
+        return nil
+      #endif
+    }()
     let location =
       root
       ?? transferFixtureDirectory?.appendingPathComponent("AppRoot", isDirectory: true)
       ?? previewFixtureDirectory?.appendingPathComponent("AppRoot", isDirectory: true)
+      ?? simulatorSetupDirectory?.appendingPathComponent("AppRoot", isDirectory: true)
       ?? (mockMode
         ? FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
           .appendingPathComponent(
             "FoundationPhone\(screenshots ? "Screenshots" : "Preview")-\(UUID().uuidString)")
         : PrivateStore.defaultRoot)
     self.root = location
+    self.deviceName =
+      Self.restoredDeviceName(in: location)
+      ?? MobileDeviceCopy(idiom: resolvedIdiom).defaultDeviceName
     let resolvedCredentials: any MobileChatCredentialStoring
     if let credentialStore {
       resolvedCredentials = credentialStore
@@ -356,6 +384,7 @@ public final class MobileSession {
           throw CLIFailure(code: "permission-denied", message: reason)
         }
         runtimeStatus = try await native.status()
+        syncEnrolledOrPreparedDeviceName(from: runtimeStatus)
       }
       desiredConnection = model.connected
     } catch {
@@ -425,6 +454,12 @@ public final class MobileSession {
       guard foreground else { throw CancellationError() }
       let request = try await native.prepare(name: deviceName)
       publicRequest = try request.encoded()
+      if let preparedName = request["name"]?.string,
+        !preparedName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      {
+        setDeviceNameWithoutDraftPersistence(preparedName)
+        removeCustomDeviceNameDraft()
+      }
       runtimeStatus = try await native.status()
     } catch { setupError = error.localizedDescription }
   }
@@ -447,6 +482,7 @@ public final class MobileSession {
       guard foreground else { throw CancellationError() }
       try await native.connect(profile: data)
       runtimeStatus = try await native.status()
+      syncEnrolledOrPreparedDeviceName(from: runtimeStatus)
     } catch { setupError = error.localizedDescription }
   }
 
@@ -555,6 +591,199 @@ public final class MobileSession {
       do { try await runtime.close() } catch { setupError = error.localizedDescription }
     }
     runtime = nil
+  }
+
+  private static let setupDeviceNameDraftFilename = "setup_device_name.json"
+
+  private struct StoredConnectionProfileName: Decodable {
+    struct Identity: Decodable {
+      let deviceName: String?
+
+      enum CodingKeys: String, CodingKey {
+        case deviceName = "device_name"
+      }
+    }
+    let identity: Identity?
+  }
+
+  private struct StoredPublicRequestName: Decodable {
+    let name: String?
+  }
+
+  private struct StoredDeviceBundleName: Decodable {
+    struct Public: Decodable {
+      let name: String?
+    }
+    let `public`: Public?
+  }
+
+  private struct StoredDeviceNameDraft: Codable {
+    let deviceName: String
+
+    enum CodingKeys: String, CodingKey {
+      case deviceName = "device_name"
+    }
+  }
+
+  private static func nonEmptyIdentityName(_ candidate: String?) -> String? {
+    guard let candidate,
+      !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return candidate
+  }
+
+  private static func readBoundedOwnerFile(_ url: URL, maxBytes: Int = 1_048_576) -> Data? {
+    let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+    guard fd >= 0 else { return nil }
+    defer { _ = Darwin.close(fd) }
+    var info = stat()
+    guard fstat(fd, &info) == 0,
+      (info.st_mode & S_IFMT) == S_IFREG,
+      info.st_uid == geteuid(),
+      (info.st_mode & 0o077) == 0,
+      info.st_size >= 0,
+      info.st_size <= Int64(maxBytes)
+    else { return nil }
+    let count = Int(info.st_size)
+    if count == 0 { return Data() }
+    var buffer = Data(count: count)
+    let readAll = buffer.withUnsafeMutableBytes { raw -> Bool in
+      guard let base = raw.baseAddress else { return false }
+      var offset = 0
+      while offset < count {
+        let got = Darwin.read(fd, base.advanced(by: offset), count - offset)
+        if got < 0 {
+          if errno == EINTR { continue }
+          return false
+        }
+        if got == 0 { break }
+        offset += got
+      }
+      return offset == count
+    }
+    return readAll ? buffer : nil
+  }
+
+  static func enrolledOrPreparedDeviceName(in root: URL) -> String? {
+    let runtimeDir = root.appendingPathComponent("Runtime", isDirectory: true)
+    let connectionURL =
+      runtimeDir
+      .appendingPathComponent("identity", isDirectory: true)
+      .appendingPathComponent("connection.json", isDirectory: false)
+    if let data = readBoundedOwnerFile(connectionURL),
+      let decoded = try? JSONDecoder().decode(StoredConnectionProfileName.self, from: data),
+      let name = nonEmptyIdentityName(decoded.identity?.deviceName)
+    {
+      return name
+    }
+    let requestURL =
+      runtimeDir
+      .appendingPathComponent("exchange", isDirectory: true)
+      .appendingPathComponent("public-request.json", isDirectory: false)
+    if let data = readBoundedOwnerFile(requestURL),
+      let decoded = try? JSONDecoder().decode(StoredPublicRequestName.self, from: data),
+      let name = nonEmptyIdentityName(decoded.name)
+    {
+      return name
+    }
+    let deviceURL =
+      runtimeDir
+      .appendingPathComponent("identity", isDirectory: true)
+      .appendingPathComponent("device.json", isDirectory: false)
+    if let data = readBoundedOwnerFile(deviceURL),
+      let decoded = try? JSONDecoder().decode(StoredDeviceBundleName.self, from: data),
+      let name = nonEmptyIdentityName(decoded.public?.name)
+    {
+      return name
+    }
+    return nil
+  }
+
+  static func customDeviceNameDraft(in root: URL) -> String? {
+    let draftURL = root.appendingPathComponent(setupDeviceNameDraftFilename, isDirectory: false)
+    guard let data = readBoundedOwnerFile(draftURL, maxBytes: 4096),
+      let decoded = try? JSONDecoder().decode(StoredDeviceNameDraft.self, from: data)
+    else { return nil }
+    return nonEmptyIdentityName(decoded.deviceName)
+  }
+
+  static func restoredDeviceName(in root: URL) -> String? {
+    enrolledOrPreparedDeviceName(in: root) ?? customDeviceNameDraft(in: root)
+  }
+
+  private func setDeviceNameWithoutDraftPersistence(_ value: String) {
+    guard deviceName != value else { return }
+    suppressDeviceNamePersistence = true
+    defer { suppressDeviceNamePersistence = false }
+    deviceName = value
+  }
+
+  private func syncEnrolledOrPreparedDeviceName(from status: JSONValue?) {
+    if let statusName = Self.nonEmptyIdentityName(status?["identity"]?["device_name"]?.string) {
+      setDeviceNameWithoutDraftPersistence(statusName)
+      removeCustomDeviceNameDraft()
+    } else if let storedName = Self.enrolledOrPreparedDeviceName(in: root) {
+      setDeviceNameWithoutDraftPersistence(storedName)
+      removeCustomDeviceNameDraft()
+    }
+  }
+
+  private func removeCustomDeviceNameDraft() {
+    let draftURL = root.appendingPathComponent(
+      Self.setupDeviceNameDraftFilename, isDirectory: false)
+    _ = Darwin.unlink(draftURL.path)
+  }
+
+  private func persistCustomDeviceNameDraftIfNeeded(_ value: String) {
+    guard Self.enrolledOrPreparedDeviceName(in: root) == nil else { return }
+    guard let nonEmpty = Self.nonEmptyIdentityName(value) else {
+      removeCustomDeviceNameDraft()
+      return
+    }
+    do {
+      try FileManager.default.createDirectory(
+        at: root, withIntermediateDirectories: true,
+        attributes: [.posixPermissions: 0o700])
+      var rootStat = stat()
+      guard lstat(root.path, &rootStat) == 0,
+        (rootStat.st_mode & S_IFMT) == S_IFDIR,
+        rootStat.st_uid == geteuid()
+      else { return }
+      if (rootStat.st_mode & 0o077) != 0 {
+        guard chmod(root.path, 0o700) == 0 else { return }
+      }
+      let payload = try JSONEncoder().encode(StoredDeviceNameDraft(deviceName: nonEmpty))
+      let tempURL = root.appendingPathComponent(
+        ".\(Self.setupDeviceNameDraftFilename).\(UUID().uuidString)", isDirectory: false)
+      let fd = open(tempURL.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+      guard fd >= 0 else { return }
+      var wroteAll = false
+      payload.withUnsafeBytes { raw in
+        guard let base = raw.baseAddress else { return }
+        var offset = 0
+        while offset < payload.count {
+          let written = Darwin.write(fd, base.advanced(by: offset), payload.count - offset)
+          if written < 0 {
+            if errno == EINTR { continue }
+            return
+          }
+          offset += written
+        }
+        wroteAll = (offset == payload.count)
+      }
+      _ = Darwin.close(fd)
+      guard wroteAll else {
+        _ = Darwin.unlink(tempURL.path)
+        return
+      }
+      let finalURL = root.appendingPathComponent(
+        Self.setupDeviceNameDraftFilename, isDirectory: false)
+      if Darwin.rename(tempURL.path, finalURL.path) != 0 {
+        _ = Darwin.unlink(tempURL.path)
+      }
+    } catch {
+      return
+    }
   }
 }
 
