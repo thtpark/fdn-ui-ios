@@ -58,9 +58,25 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     }
   }
 
+  enum SafeReasonCategory: String, Equatable, Sendable {
+    case storageLimit =
+      "Transfer stopped because storage space or the file size limit was exceeded."
+    case verification =
+      "Transfer verification or receipt check failed; local details hidden."
+    case accessDenied =
+      "Access or authentication was denied during transfer; private details hidden."
+    case localFileUnavailable =
+      "Local transfer file could not be accessed; private path details hidden."
+    case connectionOrRelay =
+      "Connection or relay error interrupted the transfer; private details hidden."
+    case fallback =
+      "Transfer failed; diagnostic details hidden to protect private paths or credentials."
+  }
+
   static let maxReasonCharacters = 180
   static let maxFileNameCharacters = 96
   static let absentReasonFallback = "Interrupted before completion; no failure reason recorded."
+  static let unsafeReasonFallback = SafeReasonCategory.fallback.rawValue
 
   let id: String
   let direction: Direction
@@ -132,30 +148,35 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
 
   static func sanitizeFileNameString(_ raw: String) -> String {
     let flattened = collapseWhitespace(raw)
+    guard !flattened.isEmpty,
+      !flattened.hasSuffix("/"),
+      !flattened.hasSuffix("\\"),
+      !matchesRegex(encodedPathSeparatorRegex, in: flattened)
+    else {
+      return "Unnamed file"
+    }
     let components = flattened.split { $0 == "/" || $0 == "\\" }
       .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
       .filter { !$0.isEmpty }
     guard let leaf = components.last,
       leaf != ".",
       leaf != "..",
+      !leaf.hasPrefix("."),
       !leaf.hasPrefix("source_ui_"),
-      !leaf.hasPrefix(".download_"),
-      !leaf.hasPrefix("transfer_ui_")
+      !leaf.hasPrefix("transfer_ui_"),
+      !leaf.hasPrefix("draft_"),
+      !leaf.hasPrefix("files_"),
+      !containsCredentialOrInternalIdentifier(in: leaf)
     else {
       return "Unnamed file"
     }
-    let redacted = redactCredentialsAndPaths(in: leaf)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    if redacted.isEmpty || redacted == "[local path]" || redacted == "[local file]" {
-      return "Unnamed file"
-    }
-    if redacted.count <= maxFileNameCharacters {
-      return redacted
+    if leaf.count <= maxFileNameCharacters {
+      return leaf
     }
     let headCount = 56
     let tailCount = 32
-    let head = String(redacted.prefix(headCount)).trimmingCharacters(in: .whitespaces)
-    let tail = String(redacted.suffix(tailCount)).trimmingCharacters(in: .whitespaces)
+    let head = String(leaf.prefix(headCount)).trimmingCharacters(in: .whitespaces)
+    let tail = String(leaf.suffix(tailCount)).trimmingCharacters(in: .whitespaces)
     return "\(head)…\(tail)"
   }
 
@@ -172,11 +193,76 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     guard !flattened.isEmpty else {
       return (absentReasonFallback, false)
     }
-    let redacted = collapseWhitespace(redactCredentialsAndPaths(in: flattened))
-    guard !redacted.isEmpty else {
-      return (absentReasonFallback, false)
+    if containsUnsafeDiagnosticContent(in: flattened) {
+      return (categorizedSafeReason(for: flattened).rawValue, true)
     }
-    return (truncateReason(redacted, limit: maxReasonCharacters), true)
+    return (truncateReason(flattened, limit: maxReasonCharacters), true)
+  }
+
+  static func categorizedSafeReason(for raw: String) -> SafeReasonCategory {
+    let lower = raw.lowercased()
+    if lower.contains("no space left")
+      || lower.contains("disk full")
+      || lower.contains("quota")
+      || lower.contains("too large")
+      || lower.contains("exceeds 1 gib")
+      || lower.contains("limited to 1 gib")
+    {
+      return .storageLimit
+    }
+    if lower.contains("sha-256")
+      || lower.contains("sha256")
+      || lower.contains("checksum")
+      || lower.contains("digest")
+      || lower.contains("receipt rejected")
+      || lower.contains("receipt omitted")
+      || lower.contains("receipt does not match")
+      || lower.contains("does not match")
+      || lower.contains("verification failed")
+    {
+      return .verification
+    }
+    if lower.contains("permission denied")
+      || lower.contains("operation not permitted")
+      || lower.contains("don’t have permission")
+      || lower.contains("don't have permission")
+      || lower.contains("access denied")
+      || lower.contains("unauthorized")
+      || lower.contains("forbidden")
+      || lower.contains("authentication")
+      || matchesRegex(httpAuthDeniedRegex, in: lower)
+    {
+      return .accessDenied
+    }
+    if lower.contains("no such file")
+      || lower.contains("not found")
+      || lower.contains("missing")
+      || lower.contains("couldn’t be opened")
+      || lower.contains("couldn't be opened")
+      || lower.contains("does not exist")
+      || lower.contains("doesn't exist")
+      || lower.contains("open transfer file")
+      || lower.contains("inspect local")
+      || lower.contains("inspect downloaded")
+      || lower.contains("staging")
+    {
+      return .localFileUnavailable
+    }
+    if lower.contains("timed out")
+      || lower.contains("timeout")
+      || lower.contains("offline")
+      || lower.contains("network")
+      || lower.contains("connection")
+      || lower.contains("relay")
+      || lower.contains("unreachable")
+      || lower.contains("unavailable")
+      || lower.contains("chunk upload failed")
+      || lower.contains("write failed")
+      || matchesRegex(httpGatewayFailureRegex, in: lower)
+    {
+      return .connectionOrRelay
+    }
+    return .fallback
   }
 
   private static func truncateReason(_ text: String, limit: Int) -> String {
@@ -215,110 +301,107 @@ struct InterruptedTransferPresentation: Equatable, Sendable {
     return String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  private static let redactionRules: [(regex: NSRegularExpression, template: String)] = {
-    let specs: [(String, String, NSRegularExpression.Options)] = [
+  private static let allowedSlashTermsRegex: NSRegularExpression? = try? NSRegularExpression(
+    pattern: #"\b(?:bytes/offset|size/sha-256|http/(?:1\.[01]|2(?:\.0)?|3)|tcp/ip|tls/ssl|i/o)\b"#,
+    options: [.caseInsensitive]
+  )
+
+  private static let httpAuthDeniedRegex: NSRegularExpression? = try? NSRegularExpression(
+    pattern: #"\b(?:http(?:/\d(?:\.\d)?)?\s+|status\s*[:=]?\s*)(?:401|403)\b"#,
+    options: [.caseInsensitive]
+  )
+
+  private static let httpGatewayFailureRegex: NSRegularExpression? = try? NSRegularExpression(
+    pattern: #"\b(?:http(?:/\d(?:\.\d)?)?\s+|status\s*[:=]?\s*)(?:502|503|504)\b"#,
+    options: [.caseInsensitive]
+  )
+
+  private static let credentialAndIdentifierRegexes: [NSRegularExpression] = {
+    let specs: [(String, NSRegularExpression.Options)] = [
+      (#"-----BEGIN [A-Z0-9 ]*KEY-----"#, []),
+      (#"\b(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+)\b"#, [.caseInsensitive]),
+      (#"\b(?:file|https?|ftp|sftp|ssh|ws|wss):"#, [.caseInsensitive]),
+      (#"[^\s/@]+@[^\s/@]+\.[A-Za-z]{2,}"#, []),
       (
-        #"-----BEGIN [A-Z0-9 ]*KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*KEY-----|$)"#,
-        "[redacted credential]",
-        []
-      ),
-      (
-        #"\b(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]{16,}"#,
-        "[redacted credential]",
+        #"\b(?:proxy-authorization|authorization|www-authenticate|proxy-authenticate|set-cookie|cookie|x-api-key|x-auth-token)\s*[:=]"#,
         [.caseInsensitive]
       ),
       (
-        #"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@"#,
-        "$1[redacted credential]@",
-        []
-      ),
-      (
-        #"([?&](?:access_token|refresh_token|id_token|auth_token|session_token|token|api_key|apikey|api-key|key|secret|client_secret|password|passwd|pwd|passphrase|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token|x-goog-signature|auth|authorization|cookie|bootstrap|bootstrap_url)=)[^&\s"'”)\],;]+"#,
-        "$1[redacted]",
+        #"\b(?:bearer\s+[A-Za-z0-9._~+/=-]{8,}|basic\s+(?=[A-Za-z0-9+/=]*[0-9+/=])[A-Za-z0-9+/=]{8,})"#,
         [.caseInsensitive]
       ),
       (
-        #"\b(proxy-authorization|authorization|set-cookie|cookie|x-api-key|x-auth-token)\s*[:=]\s*(?:"[^"]*"|'[^']*'|Bearer\s+[^\s,;)\]}]+|Basic\s+[^\s,;)\]}]+|Digest\s+[^\s,;)\]}]+|[^\s,;)\]}]+)"#,
-        "$1: [redacted credential]",
+        #"--(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|identity[_-]?file)\b"#,
         [.caseInsensitive]
       ),
       (
-        #"\b(?:bearer|basic|digest)\s+[A-Za-z0-9._~+/=-]{6,}"#,
-        "[redacted credential]",
+        #"(?:[?&]|\b)(?:private[_-]?key|ssh[_-]?key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|bootstrap|bootstrap[_-]?url|passphrase|password|passwd|pwd|secret|token|credential|credentials|sig|signature|auth|x-amz-[a-z0-9-]+|x-goog-[a-z0-9-]+)\b["']?\s*[:=]"#,
         [.caseInsensitive]
       ),
       (
-        #"(--(?:private-key|ssh-key|api-key|access-token|refresh-token|auth-token|session-token|client-secret|bootstrap-url|passphrase|password|passwd|secret|token|credential|identity-file))\s+(?:"[^"]*"|'[^']*'|[^\s,;)\]}]+)"#,
-        "$1 [redacted]",
-        [.caseInsensitive]
-      ),
-      (
-        #"["']?\b(private_key|private-key|privatekey|ssh_key|ssh-key|api_key|api-key|apikey|access_token|access-token|refresh_token|refresh-token|id_token|auth_token|session_token|client_secret|client-secret|bootstrap_url|bootstrap-url|passphrase|password|passwd|pwd|secret|token|credential|credentials)\b["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;)\]}]+)"#,
-        "$1=[redacted]",
-        [.caseInsensitive]
-      ),
-      (
-        #"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"#,
-        "[redacted credential]",
+        #"\b(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_-]{16,}|(?:AKIA|ASIA)[0-9A-Z]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|tok_[A-Za-z0-9_-]{6,})\b"#,
         []
       ),
       (
-        #"\b(?:sk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[0-9A-Za-z_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b"#,
-        "[redacted credential]",
-        []
-      ),
-      (
-        #"["'“](?:file://|~/|\.\.?/|[A-Za-z]:\\|/(?:Users|private|var|tmp|etc|opt|home|Volumes|Library|System|Applications|Developer|[A-Za-z0-9._~+-]+/))[^"'”]+["'”]"#,
-        "[local path]",
-        []
-      ),
-      (
-        #"\bfile://[^\s"'”)\],;]+"#,
-        "[local path]",
-        [.caseInsensitive]
-      ),
-      (
-        #"(?<![A-Za-z0-9_])~/(?:Application Support|Mobile Documents|Shared Containers|Group Containers|iCloud Drive|[A-Za-z0-9._~+/-])+"#,
-        "[local path]",
-        []
-      ),
-      (
-        #"(?<![A-Za-z0-9_.])\.\.?/[A-Za-z0-9._~+/-]+"#,
-        "[local path]",
-        []
-      ),
-      (
-        #"(?:(?<![A-Za-z0-9_])[A-Za-z]:\\(?:[^\s"'”)\],;:]+)|\\\\[A-Za-z0-9._-]+\\[^\s"'”)\],;:]+)"#,
-        "[local path]",
-        []
-      ),
-      (
-        #"(?<![A-Za-z0-9_/])(?!//)(?:/(?:Users|private|var|tmp|etc|opt|home|Volumes|Library|System|Applications|Developer)(?:/(?:Application Support|Mobile Documents|Shared Containers|Group Containers|iCloud Drive|[A-Za-z0-9._~+-]+))*|/(?:[A-Za-z0-9._~+-]+/)+[A-Za-z0-9._~+-]*)"#,
-        "[local path]",
-        []
-      ),
-      (
-        #"(?:\b(?:source_ui_[0-9a-f-]+|transfer_ui_[0-9a-f-]+(?:\.json)?|draft_[0-9a-f]{16,}(?:\.json)?|files_[0-9a-f]{16,})\b|(?<![A-Za-z0-9])\.download_[0-9a-f-]+)"#,
-        "[local file]",
+        #"(?:\b(?:source_ui_[0-9a-f-]+|transfer_ui_[0-9a-f-]+(?:\.json)?|draft_[0-9a-f]{12,}(?:\.json)?|files_[0-9a-f]{12,}|NSCocoaErrorDomain|NSPOSIXErrorDomain|NSURLErrorDomain|NSFilePath)\b|(?<![A-Za-z0-9])\.(?:foundation|download_[0-9a-f-]+))"#,
         [.caseInsensitive]
       ),
     ]
-    return specs.compactMap { pattern, template, options in
-      guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else {
-        return nil
-      }
-      return (regex, template)
-    }
+    return specs.compactMap { try? NSRegularExpression(pattern: $0.0, options: $0.1) }
   }()
 
-  private static func redactCredentialsAndPaths(in input: String) -> String {
-    var current = input
-    for rule in redactionRules {
-      let range = NSRange(current.startIndex..<current.endIndex, in: current)
-      current = rule.regex.stringByReplacingMatches(
-        in: current, options: [], range: range, withTemplate: rule.template)
+  private static let encodedPathSeparatorRegex: NSRegularExpression? = try? NSRegularExpression(
+    pattern: #"%(?:2[fF]|5[cC])"#,
+    options: []
+  )
+
+  private static let diagnosticPathAndFileRegexes: [NSRegularExpression] = {
+    let specs: [(String, NSRegularExpression.Options)] = [
+      (#"(?:^|[\s"'“(])~"#, []),
+      (#"%(?:2[fF]|5[cC])"#, []),
+      (#"\b[A-Za-z]:(?=[\\/]|[A-Za-z])"#, []),
+      (
+        #"(?:"[^"]*"|“[^”]*”|`[^`]*`|(?<![A-Za-z0-9])‘[^’]*’|(?<![A-Za-z0-9])'[^']*'(?![A-Za-z0-9]))"#,
+        []
+      ),
+      (#"(?:[A-Za-z0-9_-]\.[A-Za-z]{2,10}\b|(?:^|[\s([<{])\.[A-Za-z][A-Za-z0-9._-]*)"#, []),
+      (
+        #"(?:\$(?:HOME|TMPDIR)\b|%(?:USERPROFILE|APPDATA|LOCALAPPDATA)%|\b(?:CoreSimulator|Application Support|Group Containers|Mobile Documents)\b)"#,
+        [.caseInsensitive]
+      ),
+    ]
+    return specs.compactMap { try? NSRegularExpression(pattern: $0.0, options: $0.1) }
+  }()
+
+  private static func matchesRegex(_ regex: NSRegularExpression?, in text: String) -> Bool {
+    guard let regex else { return false }
+    let range = NSRange(text.startIndex..<text.endIndex, in: text)
+    return regex.firstMatch(in: text, options: [], range: range) != nil
+  }
+
+  private static func containsCredentialOrInternalIdentifier(in text: String) -> Bool {
+    credentialAndIdentifierRegexes.contains { matchesRegex($0, in: text) }
+  }
+
+  private static func containsUnsafeDiagnosticContent(in flattened: String) -> Bool {
+    if flattened.contains("\\") {
+      return true
     }
-    return current
+    if flattened.contains("/") {
+      var stripped = flattened
+      if let allowedSlashTermsRegex {
+        let range = NSRange(stripped.startIndex..<stripped.endIndex, in: stripped)
+        stripped = allowedSlashTermsRegex.stringByReplacingMatches(
+          in: stripped, options: [], range: range, withTemplate: " ")
+      }
+      if stripped.contains("/") {
+        return true
+      }
+    }
+    if containsCredentialOrInternalIdentifier(in: flattened) {
+      return true
+    }
+    return diagnosticPathAndFileRegexes.contains { matchesRegex($0, in: flattened) }
   }
 }
 
@@ -335,15 +418,18 @@ struct TransferFixtureControl: Codable, Sendable {
   }
 
   var mode: String
+  var failResumeCode: String?
   var failResumeMessage: String?
   var seedJournals: [SeedJournal]
 
   init(
     mode: String = "manual",
+    failResumeCode: String? = nil,
     failResumeMessage: String? = nil,
     seedJournals: [SeedJournal] = []
   ) {
     self.mode = mode
+    self.failResumeCode = failResumeCode
     self.failResumeMessage = failResumeMessage
     self.seedJournals = seedJournals
   }
@@ -642,7 +728,9 @@ actor TransferRecoveryFixtureCLI: AgentCLI {
     switch mutation.kind {
     case .fileBegin, .filePutChunk, .fileFinalize, .fileDownloaded:
       if let failMessage = control.failResumeMessage, !failMessage.isEmpty {
-        throw CLIFailure(code: "unavailable", message: failMessage)
+        let trimmedCode = control.failResumeCode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = (trimmedCode?.isEmpty == false) ? trimmedCode! : "unavailable"
+        throw CLIFailure(code: code, message: failMessage)
       }
     default:
       break

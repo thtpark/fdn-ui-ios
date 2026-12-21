@@ -863,6 +863,7 @@ final class FoundationUITests: XCTestCase {
     let downloadID = "ui_22222222-2222-2222-2222-222222222222"
     let absentID = "ui_33333333-3333-3333-3333-333333333333"
     let longID = "ui_44444444-4444-4444-4444-444444444444"
+    let spacedID = "ui_55555555-5555-5555-5555-555555555555"
     let longFileName =
       "extremely_long_audit_artifact_filename_for_recovery_strip_wrapping_and_middle_truncation_verification_2026_final_v2.pdf"
     let longFailure =
@@ -878,7 +879,7 @@ final class FoundationUITests: XCTestCase {
         "mediaType": "application/pdf",
         "contentUTF8": "upload-bytes-for-quarterly-report",
         "failure":
-          "Chunk upload failed for /Users/alice/.foundation/workspaces/secret/source_ui_11111111-1111-1111-1111-111111111111 with Authorization: Bearer sk-live-secret1234567890abcdef and password=hunter2pass",
+          "Chunk upload failed for /Users/alice/.foundation/workspaces/Quarterly Plans/source_ui_11111111-1111-1111-1111-111111111111 with Authorization: Bearer sk-live-secret1234567890abcdef and password=hunter2pass",
         "createRetainedLocalFile": true,
       ],
       [
@@ -889,7 +890,7 @@ final class FoundationUITests: XCTestCase {
         "contentUTF8": "download-bytes-for-quarterly-report",
         "fileID": "file_d0710000000000000000000000000002",
         "failure":
-          "Receipt rejected at /var/mobile/Containers/Data/Application/9F2A-SECRET/Library/Application Support/FoundationMobile/Drafts/quarterly-report.pdf via https://founder:topsecretpw@relay.fdn.local/v1/files?token=tok_998877&sig=abcd1234 --api-key AIzaSyTestKey1234567890123456",
+          "Receipt rejected at /var/mobile/Containers/Data/Application/9F2A-SECRET/Library/Application Support/FoundationMobile/Quarterly Plans/notes.txt via https://founder:topsecretpw@relay.fdn.local/v1/files?token=tok_998877&sig=abcd1234 --api-key AIzaSyTestKey1234567890123456",
         "createRetainedLocalFile": true,
       ],
       [
@@ -910,13 +911,29 @@ final class FoundationUITests: XCTestCase {
         "failure": longFailure,
         "createRetainedLocalFile": true,
       ],
+      [
+        "id": spacedID,
+        "direction": "upload",
+        "name": "sync-manifest.json",
+        "mediaType": "application/json",
+        "contentUTF8": "{\"manifest\":true}",
+        "failure": "Interrupted at /Users/alice/Quarterly Plans/notes.txt",
+        "createRetainedLocalFile": true,
+      ],
     ]
 
-    func writeControl(mode: String, failResumeMessage: String?) throws {
+    func writeControl(
+      mode: String,
+      failResumeCode: String? = nil,
+      failResumeMessage: String?
+    ) throws {
       var payload: [String: Any] = [
         "mode": mode,
         "seedJournals": seedJournals,
       ]
+      if let failResumeCode {
+        payload["failResumeCode"] = failResumeCode
+      }
       if let failResumeMessage {
         payload["failResumeMessage"] = failResumeMessage
       }
@@ -940,15 +957,16 @@ final class FoundationUITests: XCTestCase {
       if button.exists && button.isHittable { return }
       let scroll = strip.scrollViews.firstMatch
       let container = scroll.exists ? scroll : strip
-      for _ in 0..<4 where !button.isHittable { container.swipeUp() }
-      for _ in 0..<4 where !button.isHittable { container.swipeDown() }
+      for _ in 0..<5 where !button.isHittable { container.swipeUp() }
+      for _ in 0..<5 where !button.isHittable { container.swipeDown() }
     }
 
     let forbiddenSubstrings = [
       "/Users", "alice", ".foundation", "source_ui_", "sk-live-secret", "hunter2pass",
       "/var/mobile", "9F2A-SECRET", "Application Support", "FoundationMobile",
-      "topsecretpw", "tok_998877", "abcd1234", "AIzaSyTestKey",
+      "relay.fdn.local", "topsecretpw", "tok_998877", "abcd1234", "AIzaSyTestKey",
       "/private/var", "Secret", "ghp_1234567890",
+      "Quarterly", "Plans", "Plans/notes.txt", "/notes.txt",
     ]
 
     func assertNoSecretsOrPrivatePaths(in app: XCUIApplication) {
@@ -959,7 +977,7 @@ final class FoundationUITests: XCTestCase {
     }
 
     // 1. Launch in AI mode (disabled manual writes) and check same-name direction, VoiceOver labels,
-    //    absent reason, long text truncation/bounds, and path/credential sanitization.
+    //    absent reason, long text truncation/bounds, and spaced-path/credential sanitization.
     try writeControl(mode: "ai", failResumeMessage: nil)
 
     let app = XCUIApplication()
@@ -990,26 +1008,35 @@ final class FoundationUITests: XCTestCase {
       .firstMatch
     let longSummary = app.descendants(matching: .any)["interrupted-transfer-summary-\(longID)"]
       .firstMatch
+    let spacedSummary = app.descendants(matching: .any)["interrupted-transfer-summary-\(spacedID)"]
+      .firstMatch
 
     XCTAssertTrue(uploadSummary.waitForExistence(timeout: 5))
     XCTAssertTrue(downloadSummary.exists)
     XCTAssertTrue(absentSummary.exists)
     XCTAssertTrue(longSummary.exists)
+    XCTAssertTrue(spacedSummary.exists)
 
-    XCTAssertTrue(
-      uploadSummary.label.hasPrefix("Interrupted upload, quarterly-report.pdf."),
-      uploadSummary.label)
-    XCTAssertTrue(uploadSummary.label.contains("[local path]"), uploadSummary.label)
-    XCTAssertTrue(uploadSummary.label.contains("[redacted"), uploadSummary.label)
-
-    XCTAssertTrue(
-      downloadSummary.label.hasPrefix("Interrupted download, quarterly-report.pdf."),
-      downloadSummary.label)
-    XCTAssertTrue(downloadSummary.label.contains("[local path]"), downloadSummary.label)
-    XCTAssertTrue(
-      downloadSummary.label.contains("https://[redacted credential]@relay.fdn.local/v1/files"),
-      downloadSummary.label)
+    XCTAssertEqual(
+      uploadSummary.label,
+      "Interrupted upload, quarterly-report.pdf. Connection or relay error interrupted the transfer; private details hidden."
+    )
+    XCTAssertEqual(
+      downloadSummary.label,
+      "Interrupted download, quarterly-report.pdf. Transfer verification or receipt check failed; local details hidden."
+    )
     XCTAssertNotEqual(uploadSummary.label, downloadSummary.label)
+
+    XCTAssertEqual(
+      spacedSummary.label,
+      "Interrupted upload, sync-manifest.json. Transfer failed; diagnostic details hidden to protect private paths or credentials."
+    )
+    for label in [uploadSummary.label, downloadSummary.label, spacedSummary.label] {
+      XCTAssertFalse(label.contains("notes.txt"), label)
+      XCTAssertFalse(label.contains("Plans/notes.txt"), label)
+      XCTAssertFalse(label.contains("Quarterly"), label)
+      XCTAssertFalse(label.contains("Plans"), label)
+    }
 
     XCTAssertEqual(
       absentSummary.label,
@@ -1021,20 +1048,23 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(longSummary.label.contains("…"), longSummary.label)
     XCTAssertTrue(longSummary.label.contains(".pdf."), longSummary.label)
     XCTAssertTrue(longSummary.label.contains("bytes/offset"), longSummary.label)
+    XCTAssertTrue(longSummary.label.contains("HTTP/1.1"), longSummary.label)
     XCTAssertTrue(longSummary.label.hasSuffix("…"), longSummary.label)
 
     let uploadButton = app.buttons["interrupted-transfer-reconcile-\(uploadID)"].firstMatch
     let downloadButton = app.buttons["interrupted-transfer-reconcile-\(downloadID)"].firstMatch
     let absentButton = app.buttons["interrupted-transfer-reconcile-\(absentID)"].firstMatch
     let longButton = app.buttons["interrupted-transfer-reconcile-\(longID)"].firstMatch
+    let spacedButton = app.buttons["interrupted-transfer-reconcile-\(spacedID)"].firstMatch
 
     XCTAssertEqual(uploadButton.label, "Reconcile upload for quarterly-report.pdf")
     XCTAssertEqual(downloadButton.label, "Reconcile download for quarterly-report.pdf")
     XCTAssertEqual(absentButton.label, "Reconcile download for field-notes.txt")
+    XCTAssertEqual(spacedButton.label, "Reconcile upload for sync-manifest.json")
     XCTAssertTrue(longButton.label.hasPrefix("Reconcile upload for extremely_long_"))
     XCTAssertTrue(longButton.label.hasSuffix(".pdf"))
 
-    for button in [uploadButton, downloadButton, absentButton, longButton] {
+    for button in [uploadButton, downloadButton, absentButton, longButton, spacedButton] {
       XCTAssertFalse(button.isEnabled, "Reconcile must be disabled when manual writes are off.")
     }
 
@@ -1047,11 +1077,11 @@ final class FoundationUITests: XCTestCase {
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - disabled writes and VoiceOver labels", app: app)
 
-    // 2. Relaunch in manual mode with a simulated retry failure containing a private path and token.
+    // 2. Relaunch in manual mode with simulated retry failures containing unquoted spaced paths.
     try writeControl(
       mode: "manual",
       failResumeMessage:
-        "Relay write failed for /private/var/mobile/Secret/stage.bin with token=ghp_1234567890abcdef1234567890"
+        "Relay write failed for /private/var/mobile/Quarterly Plans/notes.txt with token=ghp_1234567890abcdef1234567890"
     )
     app.terminate()
     app.launch()
@@ -1059,7 +1089,7 @@ final class FoundationUITests: XCTestCase {
     XCTAssertTrue(strip.waitForExistence(timeout: 10))
     XCTAssertFalse(disabledNotice.exists)
 
-    for button in [uploadButton, downloadButton, absentButton, longButton] {
+    for button in [uploadButton, downloadButton, absentButton, longButton, spacedButton] {
       XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 5))
     }
 
@@ -1068,31 +1098,50 @@ final class FoundationUITests: XCTestCase {
 
     let errorBanner = app.descendants(matching: .any)["phone-files-error-banner"].firstMatch
     XCTAssertTrue(errorBanner.waitForExistence(timeout: 5))
-    XCTAssertTrue(errorBanner.label.contains("[local path]"), errorBanner.label)
-    XCTAssertTrue(errorBanner.label.contains("token=[redacted]"), errorBanner.label)
     XCTAssertTrue(
-      absentSummary.label.contains("[local path]")
-        && absentSummary.label.contains("token=[redacted]"),
-      absentSummary.label)
+      errorBanner.label.contains(
+        "Connection or relay error interrupted the transfer; private details hidden."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Plans/notes.txt"), errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("Plans"), errorBanner.label)
+    XCTAssertEqual(
+      absentSummary.label,
+      "Interrupted download, field-notes.txt. Connection or relay error interrupted the transfer; private details hidden."
+    )
 
+    // Also test an unclassified spaced-path retry error hitting the safe fallback on banner & row.
+    try writeControl(
+      mode: "manual",
+      failResumeCode: "internal",
+      failResumeMessage: "Unexpected failure on /private/var/mobile/Quarterly Plans/notes.txt"
+    )
     ensureButtonHittable(uploadButton, in: strip)
     uploadButton.tap()
+    let expectedFallbackPrefix =
+      "Interrupted upload, quarterly-report.pdf. Transfer failed; diagnostic details hidden to protect private paths or credentials."
     XCTAssertTrue(
-      uploadSummary.label.contains("token=[redacted]"),
+      uploadSummary.wait(for: \.label, toEqual: expectedFallbackPrefix, timeout: 5),
       uploadSummary.label)
+    XCTAssertTrue(
+      errorBanner.label.contains(
+        "Transfer failed; diagnostic details hidden to protect private paths or credentials."),
+      errorBanner.label)
+    XCTAssertFalse(errorBanner.label.contains("notes.txt"), errorBanner.label)
+    XCTAssertFalse(uploadSummary.label.contains("notes.txt"), uploadSummary.label)
 
-    // All 4 interrupted transfers remain retained after retry failures.
-    for id in [longID, absentID, uploadID, downloadID] {
+    // All 5 interrupted transfers remain retained after retry failures.
+    for id in [longID, absentID, uploadID, downloadID, spacedID] {
       XCTAssertTrue(
         app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch.exists)
     }
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - sanitized retry failure", app: app)
 
-    // 3. Clear the simulated failure and verify reconciling all 4 journals clears the strip.
+    // 3. Clear the simulated failure and verify reconciling all 5 journals clears the strip.
     try writeControl(mode: "manual", failResumeMessage: nil)
 
-    for id in [longID, absentID, uploadID, downloadID] {
+    for id in [longID, absentID, uploadID, downloadID, spacedID] {
       let row = app.descendants(matching: .any)["interrupted-transfer-row-\(id)"].firstMatch
       let button = app.buttons["interrupted-transfer-reconcile-\(id)"].firstMatch
       ensureButtonHittable(button, in: strip)
@@ -1105,6 +1154,7 @@ final class FoundationUITests: XCTestCase {
     XCTAssertFalse(errorBanner.exists)
     XCTAssertTrue(app.staticTexts["quarterly-report.pdf"].firstMatch.waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["field-notes.txt"].firstMatch.exists)
+    XCTAssertTrue(app.staticTexts["sync-manifest.json"].firstMatch.exists)
     assertNoSecretsOrPrivatePaths(in: app)
     capture("Files recovery strip - cleared after reconciliation", app: app)
   }

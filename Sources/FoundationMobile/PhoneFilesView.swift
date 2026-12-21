@@ -410,7 +410,7 @@
         Spacer()
       } else if let err = model.resource(query).failure, displayedItems.isEmpty {
         ScrollView {
-          PhoneError(text: err).padding(16)
+          PhoneError(text: InterruptedTransferPresentation.sanitizeErrorText(err)).padding(16)
         }
       } else if displayedItems.isEmpty {
         ScrollView {

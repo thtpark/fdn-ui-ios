@@ -1497,17 +1497,21 @@ struct AdaptiveMobileTests {
 
     for leaked in [
       "/Users", "alice", ".foundation", "source_ui_", "sk-live-secret", "hunter2pass",
-      "/var/mobile", "9F2A-SECRET", "Application Support", "FoundationMobile",
-      "topsecretpw", "tok_998877", "abcd1234", "AIzaSyTestKey",
+      "/var/mobile", "9F2A-SECRET", "Application Support", "FoundationMobile", "file.bin",
+      "relay.fdn.local", "topsecretpw", "tok_998877", "abcd1234", "AIzaSyTestKey",
     ] {
       #expect(!uploadView.reason.contains(leaked), "Leaked \(leaked) in: \(uploadView.reason)")
       #expect(!downloadView.reason.contains(leaked), "Leaked \(leaked) in: \(downloadView.reason)")
+      #expect(!uploadView.accessibilitySummaryLabel.contains(leaked))
+      #expect(!downloadView.accessibilitySummaryLabel.contains(leaked))
       #expect(!uploadView.fileName.contains(leaked))
     }
-    #expect(uploadView.reason.contains("[local path]"))
-    #expect(uploadView.reason.contains("[redacted"))
-    #expect(downloadView.reason.contains("[local path]"))
-    #expect(downloadView.reason.contains("https://[redacted credential]@relay.fdn.local/v1/files"))
+    #expect(
+      uploadView.reason
+        == InterruptedTransferPresentation.SafeReasonCategory.connectionOrRelay.rawValue)
+    #expect(
+      downloadView.reason
+        == InterruptedTransferPresentation.SafeReasonCategory.verification.rawValue)
 
     let absentView = InterruptedTransferPresentation(journal: absentReasonDownload)
     #expect(!absentView.hasRecordedFailure)
@@ -1526,6 +1530,116 @@ struct AdaptiveMobileTests {
     // Non-path slashes like bytes/offset and HTTP/1.1 must remain readable.
     #expect(longView.reason.contains("bytes/offset"))
     #expect(longView.reason.contains("HTTP/1.1"))
+  }
+
+  @Test
+  func interruptedTransferPresentationHidesUnquotedSpacedPathsInStoredAndRetryFailures() throws {
+    let binding = try IdentityBinding(TransferRecoveryFixtureCLI.identityJSON())
+    let settings = ConnectionSettings(
+      executable: "/embedded/FoundationRuntime",
+      configuration: "/tmp/runtime/config.json")
+
+    let storedSpacedCases:
+      [(failure: String, expected: InterruptedTransferPresentation.SafeReasonCategory)] = [
+        (
+          "Interrupted at /Users/alice/Quarterly Plans/notes.txt",
+          .fallback
+        ),
+        (
+          "Open transfer file failed for /Users/alice/Quarterly Plans/Board Drafts/notes.txt: No such file or directory",
+          .localFileUnavailable
+        ),
+        (
+          "Permission denied while reading Quarterly Plans/notes.txt",
+          .accessDenied
+        ),
+        (
+          "Failed reading ~/Quarterly Plans/notes.txt",
+          .fallback
+        ),
+        (
+          #"Write error on C:\Users\Alice Smith\Quarterly Plans\notes.txt"#,
+          .fallback
+        ),
+        (
+          "The file “Quarterly Plans” couldn’t be opened because you don’t have permission to view it.",
+          .accessDenied
+        ),
+        (
+          "Folder ‘Quarterly Plans’ or `Board Drafts` not found in %2FUsers%2Falice%2FQuarterly%20Plans",
+          .localFileUnavailable
+        ),
+      ]
+
+    let forbiddenFragments = [
+      "/Users", "alice", "Alice", "Smith", "Quarterly", "Plans", "Board", "Drafts",
+      "notes.txt", "Plans/notes.txt", "C:\\", "~/",
+    ]
+
+    for (idx, item) in storedSpacedCases.enumerated() {
+      let journal = try TransferRecoveryFixtureCLI.makeJournal(
+        id: String(format: "ui_55555555-5555-5555-5555-%012d", idx + 1),
+        binding: binding,
+        settings: settings,
+        direction: idx.isMultiple(of: 2) ? "upload" : "download",
+        declaration: .object(["name": .string("summary-report.pdf")]),
+        failure: item.failure
+      )
+      let presentation = InterruptedTransferPresentation(journal: journal)
+      #expect(presentation.hasRecordedFailure)
+      #expect(presentation.reason == item.expected.rawValue)
+      for fragment in forbiddenFragments {
+        #expect(
+          !presentation.reason.contains(fragment),
+          "Stored failure leaked \(fragment) in reason: \(presentation.reason)")
+        #expect(
+          !presentation.accessibilitySummaryLabel.contains(fragment),
+          "Stored failure leaked \(fragment) in VoiceOver label: \(presentation.accessibilitySummaryLabel)"
+        )
+      }
+    }
+
+    // Verify retry errors (banner + row override + VoiceOver) hide unquoted spaced path suffixes too.
+    let baseJournal = try TransferRecoveryFixtureCLI.makeJournal(
+      id: "ui_66666666-6666-6666-6666-666666666666",
+      binding: binding,
+      settings: settings,
+      direction: "upload",
+      declaration: .object(["name": .string("summary-report.pdf")]),
+      failure: nil
+    )
+    for (retryRaw, expectedCategory) in [
+      (
+        "Relay write failed for /private/var/mobile/Quarterly Plans/notes.txt with token=ghp_1234567890abcdef1234567890",
+        InterruptedTransferPresentation.SafeReasonCategory.connectionOrRelay
+      ),
+      (
+        "Unexpected failure at /private/var/mobile/Quarterly Plans/notes.txt",
+        InterruptedTransferPresentation.SafeReasonCategory.fallback
+      ),
+    ] {
+      let bannerText = InterruptedTransferPresentation.sanitizeErrorText(retryRaw)
+      let retriedPresentation = InterruptedTransferPresentation(
+        journal: baseJournal,
+        retryFailureOverride: bannerText
+      )
+      #expect(bannerText == expectedCategory.rawValue)
+      #expect(retriedPresentation.reason == expectedCategory.rawValue)
+      for fragment in forbiddenFragments + ["/private/var", "ghp_1234567890"] {
+        #expect(!bannerText.contains(fragment), "Banner leaked \(fragment): \(bannerText)")
+        #expect(!retriedPresentation.reason.contains(fragment))
+        #expect(!retriedPresentation.accessibilitySummaryLabel.contains(fragment))
+      }
+    }
+
+    // Trailing-slash directory path or percent-encoded path in declaration name must not expose folder names.
+    #expect(
+      InterruptedTransferPresentation.sanitizeFileNameString("/Users/alice/Quarterly Plans/")
+        == "Unnamed file")
+    #expect(
+      InterruptedTransferPresentation.sanitizeFileNameString(
+        "%2FUsers%2Falice%2FQuarterly%20Plans%2Fnotes.txt")
+        == "Unnamed file")
   }
 
   @Test
@@ -1548,7 +1662,7 @@ struct AdaptiveMobileTests {
           mediaType: "application/pdf",
           contentUTF8: "upload-bytes-for-quarterly-report",
           fileID: nil,
-          failure: "Interrupted at /Users/alice/private/quarterly-report.pdf",
+          failure: "Interrupted at /Users/alice/Quarterly Plans/notes.txt",
           createRetainedLocalFile: true
         ),
         .init(
@@ -1577,14 +1691,22 @@ struct AdaptiveMobileTests {
     await session.activate()
     try await session.model.refreshTransfers()
     #expect(!session.manualAvailable, "AI mode must disable manual transfer reconciliation writes.")
-    #expect(
-      InterruptedTransferPresentation.sorted(journals: session.model.transferJournals).count == 2)
+    let seededJournals = InterruptedTransferPresentation.sorted(
+      journals: session.model.transferJournals)
+    #expect(seededJournals.count == 2)
+    let seededUploadView = InterruptedTransferPresentation(
+      journal: try #require(seededJournals.first { $0.direction == "upload" }))
+    #expect(seededUploadView.reason == InterruptedTransferPresentation.unsafeReasonFallback)
+    for leaked in ["/Users", "alice", "Quarterly", "Plans", "notes.txt", "Plans/notes.txt"] {
+      #expect(!seededUploadView.reason.contains(leaked))
+      #expect(!seededUploadView.accessibilitySummaryLabel.contains(leaked))
+    }
 
-    // Switch to manual mode with a simulated retry failure containing a private path and token.
+    // Switch to manual mode with a simulated retry failure containing an unquoted spaced path and token.
     var failingControl = initialControl
     failingControl.mode = "manual"
     failingControl.failResumeMessage =
-      "Relay write failed for /private/var/mobile/Secret/stage.bin with token=ghp_1234567890abcdef1234567890"
+      "Relay write failed for /private/var/mobile/Quarterly Plans/notes.txt with token=ghp_1234567890abcdef1234567890"
     try JSONEncoder().encode(failingControl).write(to: controlURL, options: .atomic)
     await session.model.refreshCurrent()
     await session.model.load(ReadQuery(.status))
@@ -1601,14 +1723,56 @@ struct AdaptiveMobileTests {
       Issue.record("Expected simulated retry failure.")
     } catch {
       let sanitized = InterruptedTransferPresentation.sanitizeErrorText(error.localizedDescription)
-      #expect(!sanitized.contains("/private/var"))
-      #expect(!sanitized.contains("Secret"))
-      #expect(!sanitized.contains("ghp_1234567890"))
-      #expect(sanitized.contains("[local path]"))
-      #expect(sanitized.contains("token=[redacted]"))
+      let reloadedUpload = try #require(
+        session.model.transferJournals.first { $0.id == uploadJournal.id })
+      let retriedView = InterruptedTransferPresentation(
+        journal: reloadedUpload, retryFailureOverride: sanitized)
+      let persistedReloadView = InterruptedTransferPresentation(journal: reloadedUpload)
+      #expect(
+        sanitized
+          == InterruptedTransferPresentation.SafeReasonCategory.connectionOrRelay.rawValue)
+      #expect(retriedView.reason == sanitized)
+      #expect(persistedReloadView.reason == sanitized)
+      for leaked in [
+        "/private/var", "Quarterly", "Plans", "notes.txt", "Plans/notes.txt", "ghp_1234567890",
+      ] {
+        #expect(!sanitized.contains(leaked))
+        #expect(!retriedView.reason.contains(leaked))
+        #expect(!retriedView.accessibilitySummaryLabel.contains(leaked))
+        #expect(!persistedReloadView.reason.contains(leaked))
+        #expect(!persistedReloadView.accessibilitySummaryLabel.contains(leaked))
+      }
     }
     #expect(
       InterruptedTransferPresentation.sorted(journals: session.model.transferJournals).count == 2)
+
+    // Also verify an unclassified internal retry failure with an unquoted spaced path hits .fallback.
+    var internalFailControl = failingControl
+    internalFailControl.failResumeCode = "internal"
+    internalFailControl.failResumeMessage =
+      "Unexpected failure on /private/var/mobile/Quarterly Plans/notes.txt"
+    try JSONEncoder().encode(internalFailControl).write(to: controlURL, options: .atomic)
+
+    let downloadJournal = try #require(
+      InterruptedTransferPresentation.sorted(journals: session.model.transferJournals).first {
+        $0.direction == "download"
+      })
+    do {
+      try await session.model.resumeTransfer(downloadJournal)
+      Issue.record("Expected simulated internal retry failure.")
+    } catch {
+      let sanitized = InterruptedTransferPresentation.sanitizeErrorText(
+        error.localizedDescription)
+      let retriedDownloadView = InterruptedTransferPresentation(
+        journal: downloadJournal, retryFailureOverride: sanitized)
+      #expect(sanitized == InterruptedTransferPresentation.unsafeReasonFallback)
+      #expect(retriedDownloadView.reason == InterruptedTransferPresentation.unsafeReasonFallback)
+      for leaked in ["/private/var", "Quarterly", "Plans", "notes.txt", "Plans/notes.txt"] {
+        #expect(!sanitized.contains(leaked))
+        #expect(!retriedDownloadView.reason.contains(leaked))
+        #expect(!retriedDownloadView.accessibilitySummaryLabel.contains(leaked))
+      }
+    }
 
     // Clear failure and verify both upload and download reconcile and clear from incomplete list.
     var healthyControl = failingControl
