@@ -90,7 +90,7 @@
                   }
                   VStack(alignment: .leading, spacing: 2) {
                     Text("AI assistant").font(.headline)
-                    Text("History on this iPhone")
+                    Text(session.deviceCopy.messageHistorySubtitle)
                       .font(.subheadline)
                       .foregroundStyle(.secondary)
                   }

@@ -571,7 +571,7 @@
             .foregroundStyle(.secondary)
         }
       case .knowledge:
-        Section("Private to this iPhone") {
+        Section(session.deviceCopy.privateKnowledgeTitle) {
           TextField("Name", text: $state.draft.name)
           Picker("Kind", selection: $state.draft.knowledgeKind) {
             Text("Memory").tag("memory")

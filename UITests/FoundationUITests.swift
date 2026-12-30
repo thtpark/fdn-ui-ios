@@ -1480,6 +1480,207 @@ final class FoundationUITests: XCTestCase {
   }
 
   @MainActor
+  func testDeviceAppropriateSetupHistoryAndLibraryLabelsPreserveCustomAndEnrolledNames() throws {
+    let isPad = UIDevice.current.userInterfaceIdiom == .pad
+    let expectedNoun = isPad ? "iPad" : "iPhone"
+    let otherNoun = isPad ? "iPhone" : "iPad"
+
+    // 1. Verify preview Account, Messages history, and private Library labels for the active idiom.
+    let previewApp = XCUIApplication()
+    previewApp.launchArguments = ["--preview"]
+    previewApp.launch()
+    do {
+      defer { previewApp.terminate() }
+      waitForPreviewReady(in: previewApp)
+
+      openAccountSheet(in: previewApp)
+      let thisDeviceHeader = previewApp.staticTexts.matching(
+        NSPredicate(format: "label ==[c] %@", "This \(expectedNoun)")
+      ).firstMatch
+      for _ in 0..<3 where !thisDeviceHeader.exists { previewApp.swipeUp() }
+      XCTAssertTrue(thisDeviceHeader.waitForExistence(timeout: 5))
+      XCTAssertFalse(
+        previewApp.staticTexts.matching(
+          NSPredicate(format: "label ==[c] %@", "This \(otherNoun)")
+        ).firstMatch.exists)
+      previewApp.buttons["Done"].firstMatch.tap()
+      XCTAssertTrue(
+        previewApp.navigationBars["Account"].firstMatch.wait(
+          for: \.exists, toEqual: false, timeout: 5))
+
+      selectTab("Messages", in: previewApp)
+      let historySubtitle = previewApp.staticTexts["History on this \(expectedNoun)"].firstMatch
+      XCTAssertTrue(historySubtitle.waitForExistence(timeout: 10))
+      XCTAssertFalse(previewApp.staticTexts["History on this \(otherNoun)"].exists)
+      capture("Messages - history label (\(expectedNoun))", app: previewApp)
+
+      selectTab("Library", in: previewApp)
+      let localSection = previewApp.staticTexts.matching(
+        NSPredicate(format: "label ==[c] %@", "On this \(expectedNoun)")
+      ).firstMatch
+      XCTAssertTrue(localSection.waitForExistence(timeout: 10))
+      XCTAssertFalse(
+        previewApp.staticTexts.matching(
+          NSPredicate(format: "label ==[c] %@", "On this \(otherNoun)")
+        ).firstMatch.exists)
+      capture("Library - local section (\(expectedNoun))", app: previewApp)
+
+      let privateKnowledgeRow = previewApp.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@", "Private knowledge")
+      ).firstMatch
+      XCTAssertTrue(privateKnowledgeRow.waitForExistence(timeout: 5))
+      privateKnowledgeRow.tap()
+      XCTAssertTrue(
+        previewApp.navigationBars["Private to this \(expectedNoun)"].firstMatch.waitForExistence(
+          timeout: 10))
+      XCTAssertFalse(previewApp.navigationBars["Private to this \(otherNoun)"].exists)
+      capture("Library - private knowledge (\(expectedNoun))", app: previewApp)
+
+      let newKnowledge = previewApp.buttons["New private knowledge"].firstMatch
+      XCTAssertTrue(newKnowledge.waitForExistence(timeout: 5))
+      newKnowledge.tap()
+      let editorSection = previewApp.staticTexts.matching(
+        NSPredicate(format: "label ==[c] %@", "Private to this \(expectedNoun)")
+      ).firstMatch
+      XCTAssertTrue(editorSection.waitForExistence(timeout: 10))
+      XCTAssertFalse(
+        previewApp.staticTexts.matching(
+          NSPredicate(format: "label ==[c] %@", "Private to this \(otherNoun)")
+        ).firstMatch.exists)
+      editorCancel(in: previewApp).tap()
+    }
+
+    // 2. Verify fresh setup copy, default device name, custom name persistence, and prepared request name.
+    let freshSetupDir = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+      .appendingPathComponent("fdn-device-setup-fresh-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: freshSetupDir, withIntermediateDirectories: false,
+      attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: freshSetupDir) }
+
+    var savedCustomName = ""
+    let setupApp = XCUIApplication()
+    setupApp.launchEnvironment["FDN_SIMULATOR_SETUP_DIR"] = freshSetupDir.path
+    setupApp.launch()
+    do {
+      defer { setupApp.terminate() }
+      openAccountSheet(in: setupApp)
+      let connection = setupApp.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@", "Connection & mode")
+      ).firstMatch
+      XCTAssertTrue(connection.waitForExistence(timeout: 5))
+      connection.tap()
+
+      let prepareHeader = setupApp.staticTexts.matching(
+        NSPredicate(format: "label ==[c] %@", "Prepare independent \(expectedNoun) keys")
+      ).firstMatch
+      XCTAssertTrue(prepareHeader.waitForExistence(timeout: 10))
+      XCTAssertFalse(
+        setupApp.staticTexts.matching(
+          NSPredicate(format: "label ==[c] %@", "Prepare independent phone keys")
+        ).firstMatch.exists)
+      XCTAssertFalse(
+        setupApp.staticTexts.matching(
+          NSPredicate(format: "label ==[c] %@", "Prepare independent \(otherNoun) keys")
+        ).firstMatch.exists)
+
+      let nameField = setupApp.textFields["setup-device-name"].firstMatch
+      XCTAssertTrue(nameField.waitForExistence(timeout: 5))
+      XCTAssertEqual(nameField.value as? String, "Founder \(expectedNoun)")
+      capture("Connection - default setup and device name (\(expectedNoun))", app: setupApp)
+
+      nameField.tap()
+      nameField.typeText(" Field")
+      savedCustomName = try XCTUnwrap(nameField.value as? String)
+      XCTAssertTrue(savedCustomName.contains("Field"))
+      XCTAssertNotEqual(savedCustomName, "Founder \(expectedNoun)")
+    }
+
+    let reopenedSetupApp = XCUIApplication()
+    reopenedSetupApp.launchEnvironment["FDN_SIMULATOR_SETUP_DIR"] = freshSetupDir.path
+    reopenedSetupApp.launch()
+    do {
+      defer { reopenedSetupApp.terminate() }
+      openAccountSheet(in: reopenedSetupApp)
+      let connection = reopenedSetupApp.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@", "Connection & mode")
+      ).firstMatch
+      XCTAssertTrue(connection.waitForExistence(timeout: 5))
+      connection.tap()
+
+      let nameField = reopenedSetupApp.textFields["setup-device-name"].firstMatch
+      XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+      XCTAssertEqual(nameField.value as? String, savedCustomName)
+
+      let prepare = reopenedSetupApp.buttons["Prepare signed public request"].firstMatch
+      XCTAssertTrue(prepare.waitForExistence(timeout: 10))
+      prepare.tap()
+      XCTAssertTrue(
+        reopenedSetupApp.buttons["Export public request"].firstMatch.waitForExistence(timeout: 15))
+
+      let requestURL =
+        freshSetupDir
+        .appendingPathComponent("AppRoot/Runtime/exchange/public-request.json")
+      let requestData = try Data(contentsOf: requestURL)
+      let requestObject = try XCTUnwrap(
+        JSONSerialization.jsonObject(with: requestData) as? [String: Any])
+      XCTAssertEqual(requestObject["name"] as? String, savedCustomName)
+    }
+
+    // 3. Verify an existing enrolled identity preserves its enrolled device_name across launch.
+    let enrolledSetupDir = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+      .appendingPathComponent("fdn-device-setup-enrolled-\(UUID().uuidString)", isDirectory: true)
+    let identityDir =
+      enrolledSetupDir
+      .appendingPathComponent("AppRoot/Runtime/identity", isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: identityDir, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: enrolledSetupDir) }
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o700], ofItemAtPath: enrolledSetupDir.path)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o700],
+      ofItemAtPath: enrolledSetupDir.appendingPathComponent("AppRoot").path)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o700],
+      ofItemAtPath: enrolledSetupDir.appendingPathComponent("AppRoot/Runtime").path)
+
+    let enrolledProfile: [String: Any] = [
+      "identity": [
+        "agent_id": "agent_22222222222222222222222222222222",
+        "device_id": "device_11111111111111111111111111111111",
+        "device_name": "Enrolled Custom Unit",
+        "instance_id": "foundation_test",
+        "generation": 1,
+      ]
+    ]
+    let profileData = try JSONSerialization.data(withJSONObject: enrolledProfile)
+    let connectionPath = identityDir.appendingPathComponent("connection.json").path
+    XCTAssertTrue(
+      FileManager.default.createFile(
+        atPath: connectionPath, contents: profileData,
+        attributes: [.posixPermissions: 0o600]))
+
+    let enrolledApp = XCUIApplication()
+    enrolledApp.launchEnvironment["FDN_SIMULATOR_SETUP_DIR"] = enrolledSetupDir.path
+    enrolledApp.launch()
+    do {
+      defer { enrolledApp.terminate() }
+      openAccountSheet(in: enrolledApp)
+      let connection = enrolledApp.descendants(matching: .any).matching(
+        NSPredicate(format: "label CONTAINS %@", "Connection & mode")
+      ).firstMatch
+      XCTAssertTrue(connection.waitForExistence(timeout: 5))
+      connection.tap()
+
+      let nameField = enrolledApp.textFields["setup-device-name"].firstMatch
+      XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+      XCTAssertEqual(nameField.value as? String, "Enrolled Custom Unit")
+    }
+  }
+
+  @MainActor
   func testAdaptiveDetailAndEditorSurviveSizeChangesAndReactivation() throws {
     let app = XCUIApplication()
     app.launchArguments = ["--preview"]

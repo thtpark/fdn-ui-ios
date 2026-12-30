@@ -84,10 +84,10 @@
               Label("Activity", systemImage: "waveform.path.ecg")
             }
           }
-          Section("On this iPhone") {
+          Section(session.deviceCopy.libraryLocalSectionTitle) {
             NavigationLink(
               value: MobileDestination.records(
-                ReadQuery(.knowledge), title: "Private to this iPhone")
+                ReadQuery(.knowledge), title: session.deviceCopy.privateKnowledgeTitle)
             ) {
               Label("Private knowledge", systemImage: "lock.doc")
             }
@@ -206,7 +206,7 @@
             }
           }
 
-          Section("This iPhone") {
+          Section(session.deviceCopy.thisDeviceSectionTitle) {
             Button {
               openDestination(.proposals)
             } label: {
@@ -223,7 +223,7 @@
             Button {
               openDestination(.capabilities)
             } label: {
-              Label("Runtime capabilities", systemImage: "iphone")
+              Label("Runtime capabilities", systemImage: session.deviceCopy.symbolName)
             }
             Button {
               openDestination(.help)

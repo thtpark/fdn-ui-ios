@@ -358,7 +358,7 @@ public actor EmbeddedCLI: AgentCLI {
       $0.finish(
         throwing: CLIFailure(
           code: "prerequisite",
-          message: "Use scoped foreground observation interests on this phone."))
+          message: "Use scoped foreground observation interests on this device."))
     }
   }
 

@@ -197,7 +197,7 @@
         }
         Button("Cancel", role: .cancel) { pendingDeleteID = nil }
       } message: {
-        Text("Removes this local conversation from this iPhone.")
+        Text(session.deviceCopy.deleteLocalChatMessage)
       }
     }
 
@@ -217,12 +217,10 @@
           && !model.chatProviders.contains(where: \.ready)
         {
           PhoneCard {
-            Label("Configure an AI provider on this iPhone", systemImage: "key.fill")
+            Label(session.deviceCopy.configureChatProviderTitle, systemImage: "key.fill")
               .font(.headline)
-            Text(
-              "Add a Google Gemini (Antigravity GEMINI_API_KEY), OpenAI, Anthropic, or HTTPS-compatible API key stored privately in this iPhone's Keychain."
-            )
-            .font(.callout).foregroundStyle(.secondary)
+            Text(session.deviceCopy.configureChatProviderDetail)
+              .font(.callout).foregroundStyle(.secondary)
             Button("Provider settings...") {
               showingProviderSettings = true
             }
@@ -573,7 +571,8 @@
         List {
           if filtered.isEmpty {
             Text(
-              session.model.chats.isEmpty ? "No saved chats on this iPhone." : "No matching chats."
+              session.model.chats.isEmpty
+                ? session.deviceCopy.emptySavedChatsMessage : "No matching chats."
             )
             .foregroundStyle(.secondary)
           }
@@ -691,10 +690,8 @@
             }
           }
           Section {
-            Text(
-              "Keys are stored only in this iPhone's Keychain (when unlocked, this device only) and are never sent to Foundation or saved in chat transcripts."
-            )
-            .font(.footnote).foregroundStyle(.secondary)
+            Text(session.deviceCopy.keychainStorageFootnote)
+              .font(.footnote).foregroundStyle(.secondary)
             if let statusMessage {
               Text(statusMessage).font(.footnote).foregroundStyle(.secondary)
             }
@@ -713,10 +710,8 @@
             }
           }
           Section("Using Antigravity CLI on worker agents") {
-            Text(
-              "iOS cannot run desktop CLI binaries locally, so mobile Chat connects over HTTPS with your Keychain key above.\n\nTo switch a remote worker agent to Antigravity CLI from this iPhone:\n1. Open More → Agents → select the worker → Request sign-in... and choose Antigravity CLI.\n2. Open the worker's protected sign-in message → tap Open terminal session → enter 1 to paste GEMINI_API_KEY or 2 for Google OAuth.\n3. Return to the worker → Set provider & model defaults → Refresh authenticated options → choose Antigravity CLI."
-            )
-            .font(.footnote).foregroundStyle(.secondary)
+            Text(session.deviceCopy.workerSignInGuideText)
+              .font(.footnote).foregroundStyle(.secondary)
           }
         }
         .font(.body)
