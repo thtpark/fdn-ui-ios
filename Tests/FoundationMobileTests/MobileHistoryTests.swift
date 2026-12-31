@@ -26,34 +26,23 @@ struct MobileHistoryTests {
   }
 
   @Test
-  func rangeIsExclusiveAtStartAndFiltersMigrationsNewestFirst() throws {
-    let history = try FoundationVersionHistory(
-      data: .object([
-        "from": .string(""), "to": .string("0.3.11"), "summary": .string("Changes"),
-        "entries": .array([
-          .object([
-            "version": .string("0.3.9"), "status": .string("tagged"),
-            "summary": .string("First"),
-          ]),
-          .object([
-            "version": .string("0.3.10"), "status": .string("source"),
-            "summary": .string("Second"), "migrations": .array([.string("Back up first.")]),
-          ]),
-          .object([
-            "version": .string("0.3.11"), "status": .string("unreleased"),
-            "summary": .string("Third"), "migrations": .array([]),
-          ]),
-        ]),
-      ]))
-    var filter = MobileHistoryFilter()
-    #expect(try filter.matching(history).map(\.version) == ["0.3.11", "0.3.10", "0.3.9"])
-    filter.migrationsOnly = true
-    #expect(try filter.matching(history).map(\.version) == ["0.3.10"])
-    filter = MobileHistoryFilter(after: "0.3.9", through: "0.3.10")
-    #expect(try filter.matching(history).map(\.version) == ["0.3.10"])
-    filter.after = "0.3.10"
-    #expect(try filter.matching(history).isEmpty)
-    filter.after = "0.3.11"
-    #expect(throws: CLIFailure.self) { try filter.matching(history) }
+  func historyOffersBoundedPageViewsAndVersionPrefixLookup() async throws {
+    let session = MobileSession(preview: true)
+    await session.prepareOffline()
+    let model = session.model
+    let report = try await model.historyPage(.init(.foundationHistory, limit: 1))
+    #expect(report.entries.map(\.version) == ["0.3.95"])
+    #expect(report.partial)
+    let next = try #require(report.nextCursor)
+    let second = try await model.historyPage(.init(.foundationHistory, cursor: next, limit: 1))
+    #expect(second.entries.map(\.version) == ["0.3.94"])
+    let impact = try await model.historyPage(
+      .init(.foundationHistory, start: "0.3.93", end: "0.3.94", view: .impact))
+    #expect(impact.entries.map(\.version) == ["0.3.94"])
+    let overview = try await model.historyPage(.init(.foundationHistory, view: .overview))
+    #expect(overview.entries.first?.status == "milestone")
+    let matches = try await model.historyPage(.init(.foundationHistory, limit: 6, search: "0.3.93"))
+    #expect(matches.entries.map(\.version) == ["0.3.93"])
+    #expect(await model.savedHistory().isEmpty)
   }
 }

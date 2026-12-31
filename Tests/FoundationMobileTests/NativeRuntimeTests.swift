@@ -30,12 +30,30 @@ final class NativeRuntimeTests: XCTestCase {
     let client = EmbeddedCLI(runtime: native)
     let full = try await client.query(ReadQuery(.foundationHistory))
     let history = try FoundationVersionHistory(data: full.data)
+    XCTAssertTrue(history.partial)
+    XCTAssertLessThanOrEqual(history.entries.count, 50)
+    let versions = Array(history.entries.prefix(3))
+    guard versions.count == 3 else { return XCTFail("Expected three recent milestones") }
+    let start = versions[2].version
+    let end = versions[0].version
     let bounded = try await client.query(
-      ReadQuery(.foundationHistory, start: "0.3.96", end: "0.3.98"))
+      ReadQuery(.foundationHistory, start: start, end: end))
     let range = try FoundationVersionHistory(data: bounded.data)
-    XCTAssertEqual(range.entries.map(\.version), ["0.3.97", "0.3.98"])
-    XCTAssertEqual(range.entries, try history.entries(after: "0.3.96", through: "0.3.98"))
-    XCTAssertTrue(range.entries.last?.migrations?.isEmpty == false)
+    XCTAssertEqual(range.entries, Array(versions.prefix(2)))
+    let head = try await client.query(ReadQuery(.foundationHistory, limit: 1))
+    let first = try FoundationVersionHistory(data: head.data)
+    let cursor = try XCTUnwrap(first.nextCursor)
+    let older = try await client.query(
+      ReadQuery(.foundationHistory, cursor: cursor, limit: 1))
+    XCTAssertEqual(try FoundationVersionHistory(data: older.data).entries.first, versions[1])
+    let overview = try await client.query(ReadQuery(.foundationHistory, view: .overview))
+    XCTAssertEqual(try FoundationVersionHistory(data: overview.data).entries.first?.status, "milestone")
+    let impact = try await client.query(
+      ReadQuery(.foundationHistory, start: start, end: end, view: .impact))
+    let guided = range.entries.filter { $0.migrations?.isEmpty == false }
+    XCTAssertEqual(try FoundationVersionHistory(data: impact.data).entries, guided)
+    let search = try await client.query(ReadQuery(.foundationHistory, limit: 6, search: end))
+    XCTAssertEqual(try FoundationVersionHistory(data: search.data).entries.first, versions.first)
     do {
       _ = try await client.query(ReadQuery(.serverHistory))
       XCTFail("Server history requires an active connection.")

@@ -55,7 +55,7 @@ names = subprocess.check_output(
 digest = hashlib.sha256()
 for name in sorted(set(names)):
     path = root / name
-    if not name or not path.is_file() or path.suffix not in (".go", ".mod", ".sum", ".proto", ".md") and name != "VERSION":
+    if not name or not path.is_file() or path.suffix not in (".go", ".mod", ".sum", ".proto", ".md") and name != "VERSION" and name != "internal/history/recent.json":
         continue
     digest.update(name.encode() + b"\0" + path.read_bytes() + b"\0")
 output.write_text(json.dumps({
