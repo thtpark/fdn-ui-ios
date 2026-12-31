@@ -174,6 +174,7 @@
             case .connection: PhoneConnection(session: session)
             case .proposals: PhoneProposals(session: session)
             case .help: PhoneHelp(session: session)
+            case .versionHistory: PhoneVersionHistory(session: session)
             case .guide(let path): PhoneGuide(session: session, path: path)
             case .capabilities: PhoneCapabilities(session: session)
             case .files: PhoneFilesView(session: session)

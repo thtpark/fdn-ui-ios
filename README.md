@@ -183,16 +183,20 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
+Version history is available in Library and Account. On-device history
+works offline. For a connected Foundation, select Server to see its own
+timeline. Select the version range or show only migration notes.
+
 `scripts/build-runtime.sh` builds the source-bound Go XCFramework from the
-sibling `../fdn` checkout (`0.3.84`, API/schema 2, native protocol 2, server
-SQL15, local SQL1) and records the exact version, commit, dirty state and source
-digest in `Artifacts/FoundationRuntime.source.json`. Shared native downloads
-retain a verified/synced app-local copy before receipt; the embedded CLI
-requires that private local path and never sends it to Foundation. Additive
-native DTO updates change the locked payload fingerprint, so server, identity
-proxies/receivers and clients must run compatible versions; this app never
-updates installed Foundation services or rotates keys as a compatibility
-workaround.
+sibling `../fdn` checkout. For version history, use the 0.3.99 source or later
+and the matching history-enabled FoundationCore in `../fdn-ui-macos`.
+The build records the exact version, commit, dirty state and source digest in
+`Artifacts/FoundationRuntime.source.json`. The iOS app version alone does not
+identify its embedded runtime. Existing installations retain their original
+runtime until rebuilt or updated. Shared native downloads retain a verified,
+synced app-local copy before receipt. The embedded CLI requires that private
+path and never sends it to Foundation. A compatibility error does not authorize
+updating installed services or rotating keys.
 
 - Actual CLI reads/manual dispatch and durable exact proposals run inside the
   app-linked Go framework. The adapted service host manages foreground

@@ -20,6 +20,30 @@ final class NativeRuntimeTests: XCTestCase {
     return root.resolvingSymlinksInPath()
   }
 
+  func testEmbeddedVersionHistoryWorksBeforeEnrollment() async throws {
+    let root = try directory()
+    let native = try NativeRuntime(root: root.appendingPathComponent("Runtime"))
+    addTeardownBlock {
+      try await native.close()
+      try FileManager.default.removeItem(at: root)
+    }
+    let client = EmbeddedCLI(runtime: native)
+    let full = try await client.query(ReadQuery(.foundationHistory))
+    let history = try FoundationVersionHistory(data: full.data)
+    let bounded = try await client.query(
+      ReadQuery(.foundationHistory, start: "0.3.96", end: "0.3.98"))
+    let range = try FoundationVersionHistory(data: bounded.data)
+    XCTAssertEqual(range.entries.map(\.version), ["0.3.97", "0.3.98"])
+    XCTAssertEqual(range.entries, try history.entries(after: "0.3.96", through: "0.3.98"))
+    XCTAssertTrue(range.entries.last?.migrations?.isEmpty == false)
+    do {
+      _ = try await client.query(ReadQuery(.serverHistory))
+      XCTFail("Server history requires an active connection.")
+    } catch { XCTAssertEqual((error as? CLIFailure)?.code, "unavailable") }
+    let status = try await native.status()
+    XCTAssertEqual(status["state"]?.string, "inactive")
+  }
+
   func testActualEmbeddedGoVersionGuideAndExplicitUnsupportedOperations() async throws {
     let root = try directory()
     let native = try NativeRuntime(root: root.appendingPathComponent("Runtime"))

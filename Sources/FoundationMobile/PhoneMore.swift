@@ -85,6 +85,10 @@
             }
           }
           Section(session.deviceCopy.libraryLocalSectionTitle) {
+            NavigationLink(value: MobileDestination.versionHistory) {
+              Label("Version history", systemImage: "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("library-open-version-history")
             NavigationLink(
               value: MobileDestination.records(
                 ReadQuery(.knowledge), title: session.deviceCopy.privateKnowledgeTitle)
@@ -225,6 +229,12 @@
             } label: {
               Label("Runtime capabilities", systemImage: session.deviceCopy.symbolName)
             }
+            Button {
+              openDestination(.versionHistory)
+            } label: {
+              Label("Version history", systemImage: "clock.arrow.circlepath")
+            }
+            .accessibilityIdentifier("more-open-version-history")
             Button {
               openDestination(.help)
             } label: {
