@@ -8,7 +8,7 @@ same terms. Selling Foundation or a modified version, or charging for hosted
 access to either, requires separate written permission. Earlier versions
 retain the licenses under which they were released.
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.28.
+A native SwiftUI **foreground Founder-device app**, version 0.3.29 (build 34).
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
