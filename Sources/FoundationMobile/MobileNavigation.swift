@@ -29,6 +29,7 @@ enum MobileDestination: Hashable {
   case project(String)
   case notes
   case connection, proposals, help
+  case versionHistory
   case guide(String)
   case capabilities
   case files, publications
@@ -276,7 +277,7 @@ final class MobileNavigation {
         return MobileScreen(section: .reference, queries: [reference.query])
       case .connection: return MobileScreen(section: .connection, queries: [])
       case .proposals: return MobileScreen(section: .diagnostics, queries: [])
-      case .help, .guide: return MobileScreen(section: .help, queries: [])
+      case .help, .guide, .versionHistory: return MobileScreen(section: .help, queries: [])
       case .capabilities: return MobileScreen(section: .diagnostics, queries: [])
       case .files: return MobileScreen(section: .files, queries: [ReadQuery(.files)])
       case .publications:

@@ -215,6 +215,8 @@ public actor AppStoreDemoCLI: AgentCLI {
   public func query(_ query: ReadQuery) async throws -> CLIResponse {
     let data: JSONValue
     switch query.kind {
+    case .foundationHistory, .serverHistory:
+      return try await PreviewCLI().query(query)
     case .version:
       data = .object([
         "version": .string("0.3.80"),

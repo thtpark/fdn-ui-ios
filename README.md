@@ -8,7 +8,7 @@ same terms. Selling Foundation or a modified version, or charging for hosted
 access to either, requires separate written permission. Earlier versions
 retain the licenses under which they were released.
 
-A native SwiftUI **foreground Founder-device app**, development version 0.3.28.
+A native SwiftUI **foreground Founder-device app**, version 0.3.29 (build 34).
 The app and source-bound embedded Go runtime build for arm64 iOS devices and
 simulators. This is not a production or physical-device qualification claim.
 
@@ -183,16 +183,27 @@ viewers; headless targets cannot offer VNC. Task status stays pinned above
 scrolling detail content. These capabilities are source/build tested, not
 physical-phone protected sign-in/network/privacy qualification.
 
+**Version history** is available in Library and Account. Browse Releases,
+Overview or Upgrade impact. Type a version prefix for suggestions. Compare
+shows the changes after the first version through the second.
+
+**Server** reads the complete archive up to 50 entries at a time, newest
+first. **On device** shows the recent history bundled with this app, even
+before enrollment. The viewer switches to that source if the server cannot
+provide the first page. **Saved pages** keeps up to 12 server pages (2 MiB
+total) in private storage for the last connected account and device. Select a
+saved page to read its dated snapshot offline. Suggestions are never saved.
+
 `scripts/build-runtime.sh` builds the source-bound Go XCFramework from the
-sibling `../fdn` checkout (`0.3.84`, API/schema 2, native protocol 2, server
-SQL15, local SQL1) and records the exact version, commit, dirty state and source
-digest in `Artifacts/FoundationRuntime.source.json`. Shared native downloads
-retain a verified/synced app-local copy before receipt; the embedded CLI
-requires that private local path and never sends it to Foundation. Additive
-native DTO updates change the locked payload fingerprint, so server, identity
-proxies/receivers and clients must run compatible versions; this app never
-updates installed Foundation services or rotates keys as a compatibility
-workaround.
+sibling `../fdn` checkout. For version history, use the 0.3.99 source or later
+and the matching history-enabled FoundationCore in `../fdn-ui-macos`.
+The build records the exact version, commit, dirty state and source digest in
+`Artifacts/FoundationRuntime.source.json`. The iOS app version alone does not
+identify its embedded runtime. Existing installations retain their original
+runtime until rebuilt or updated. Shared native downloads retain a verified,
+synced app-local copy before receipt. The embedded CLI requires that private
+path and never sends it to Foundation. A compatibility error does not authorize
+updating installed services or rotating keys.
 
 - Actual CLI reads/manual dispatch and durable exact proposals run inside the
   app-linked Go framework. The adapted service host manages foreground

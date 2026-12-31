@@ -373,8 +373,9 @@
     var body: some View {
       NavigationStack {
         ScrollView {
-          SharingReview(model: session.model, target: session.model.selectedAgentID ?? "") {
-            target, mode in
+          SharingReview(
+            model: session.model, target: session.model.selectedAgentID ?? "", section: .live
+          ) { target, mode in
             selected = PhoneSharingSelection(target: target, mode: mode)
           }.padding()
         }
@@ -496,7 +497,7 @@
         .sheet(isPresented: $showOptions) {
           NavigationStack {
             ScrollView {
-              SharingReview(model: session.model, target: target, allowsOpening: false) { _, _ in }
+              SharingReview(model: session.model, target: target, section: .viewer) { _, _ in }
                 .padding()
             }
             .navigationTitle("Sharing options")
