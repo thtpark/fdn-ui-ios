@@ -105,6 +105,12 @@ stay in technical details. Updated times are shown when supplied, never
 invented.
 Search, ordering and counts describe loaded records; cursor paging is retained.
 
+Within each task list or lane, P1 is highest and P4 is lowest. The editor
+defaults to P3 (Normal). Both iPhone and iPad use the shared FoundationCore
+priority scale. P1, P2, P3 and P4 correspond to existing scheduling weights
+4, 3, 2 and 1 respectively. Older tasks and saved drafts keep their scheduling
+weight. Reopening or editing other fields leaves that weight unchanged.
+
 Full descriptions and acceptance criteria sit beside a metadata/action inspector
 when space permits. Phones and accessibility layouts use a collapsible inspector.
 Activity merges dated comments, worklogs and runs with source filters, attachments
@@ -113,7 +119,28 @@ eligible writing actions stay in the bottom safe area, with a primary **Review
 result** CTA on tasks awaiting verification. Revisions, generations
 and raw JSON are collapsed disclosures. Existing manual/independent verification
 rules are unchanged, and the board never performs a status mutation.
-This presentation uses existing CLI reads and needs no backend schema upgrade.
+Legacy tasks remain collaborative. For explicit completion modes and support
+requests, build and deploy a compatible Foundation runtime, server and workers.
+Rebuild the embedded runtime with `bash scripts/build-runtime.sh` after updating
+the sibling Foundation source. An older embedded CLI cannot submit these actions.
+
+### Finish it and support requests
+
+On iPhone and iPad, select **Completion** while creating a project task or use
+the mode menu in task details. Choose **Finish it** and an owner to retain
+accountability through acceptance. **Review only** requests an assessment
+without tools. **Collaborative** keeps normal handoffs. Changing modes requires
+the Founder or a delegate and renewed readiness approval. Priority stays intact.
+
+The owner or project leadership can choose **Request support** to describe a
+capability, expected outcome and acceptance criteria. Open a linked request to
+see who is helping, evidence and escalations. Helpers follow parent priority
+until an explicit override. Use **Follow parent priority** to restore inheritance.
+
+Project details include **Support routes** for managing qualified helpers and
+delegate-controlled automatic scheduling. Delegates can also schedule work
+manually. Unaccepted requests stay visible until resolved. Explicit dismissal
+can cancel outstanding support and never counts as acceptance.
 
 <p align="center">
   <img src="./Screenshots/02-tasks-board.png" width="260" alt="Tasks Board view with compact status summary grid and Awaiting Verification lane cards" />
@@ -318,7 +345,10 @@ to this wrapper and can change privacy, authority or runtime boundaries.
 ## Build and preview
 
 Requires Apple Silicon, Xcode with the iOS SDK, Go 1.27+, Swift 6 and XcodeGen.
-Keep this checkout beside `fdn` and `fdn-ui-macos`.
+Keep this checkout beside `fdn` and `fdn-ui-macos`. For priority support, the
+sibling macOS checkout must expose `FoundationCore.TaskPriorityLevel`. For
+completion and support, it must also include `FoundationCore.TaskOwnership`
+and the matching FoundationMedia task and project controls.
 
 ```sh
 bash scripts/build-app.sh
