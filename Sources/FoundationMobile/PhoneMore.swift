@@ -264,7 +264,8 @@
         PhoneResource(state: model.resource(query)) { value in
           let items = value.array ?? value["items"]?.array
           if let items {
-            PhoneIdentifiedRecords(values: items, kind: query.kind) { item in
+            let records = query.kind == .tasks ? TaskPriorityLevel.sorted(items) : items
+            PhoneIdentifiedRecords(values: records, kind: query.kind) { item in
               PhoneRecordRow(session: session, query: query, item: item)
             }
             if items.isEmpty {
@@ -321,7 +322,11 @@
       } else if query.kind == .projects, let id = item.id {
         NavigationLink(item["name"]?.string ?? id, value: MobileDestination.project(id))
       } else if query.kind == .tasks, let id = item.id {
-        NavigationLink(item["title"]?.string ?? id, value: MobileDestination.task(id, list: query))
+        NavigationLink(value: MobileDestination.task(id, list: query)) {
+          TaskIssueRow(
+            task: item, project: session.model.name(for: item["project_id"]?.string),
+            assignee: session.model.name(for: item["assignee_id"]?.string))
+        }
       } else {
         VStack(alignment: .leading, spacing: 12) {
           if let name = item["name"]?.string ?? item["text"]?.string ?? item["title"]?.string {

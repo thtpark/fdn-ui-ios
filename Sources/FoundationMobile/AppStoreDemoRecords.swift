@@ -95,7 +95,8 @@ extension AppStoreDemoData {
   static func sampleTasks(now: Int64, archAttachment: JSONValue) -> [JSONValue] {
     func task(
       id: String, project: String, title: String, status: String, assignee: String,
-      priority: Int64, provider: String, model: String, updatedOffset: Int64,
+      priority: TaskPriorityLevel, importance: Int64, provider: String, model: String,
+      updatedOffset: Int64,
       description: String, criteria: String, summary: String? = nil, evidence: [String] = [],
       repetitive: Bool = false, attachments: [JSONValue] = []
     ) -> JSONValue {
@@ -111,8 +112,8 @@ extension AppStoreDemoData {
         "model": .string(model),
         "workspace_ref": .string("fdn-core-main"),
         "repetitive": .bool(repetitive),
-        "priority": .integer(priority),
-        "importance": .integer(priority),
+        "priority": .integer(Int64(priority.rawValue)),
+        "importance": .integer(importance),
         "revision": .integer(9),
         "spec_generation": .integer(4),
         "result_generation": .integer(summary == nil ? 0 : 2),
@@ -148,7 +149,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.mtlsTask, project: AppStoreDemoIDs.coreInfra,
         title: "Verify mTLS host-certificate pin rotation across edge proxies",
-        status: "completed", assignee: AppStoreDemoIDs.atlas, priority: 1,
+        status: "completed", assignee: AppStoreDemoIDs.atlas, priority: .p1, importance: 1,
         provider: "copilot", model: "claude-sonnet-4.5", updatedOffset: 420,
         description: """
           Validate dual-pin Ed25519 + RSA-SHA2 host key and inner mTLS leaf rotation across `us-west-2` and `eu-central-1` relays without dropping active observer streams or queued proposals.
@@ -168,7 +169,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.keepaliveTask, project: AppStoreDemoIDs.mobileApps,
         title: "Audit background keepalive & draft persistence during cellular handoff",
-        status: "in-progress", assignee: AppStoreDemoIDs.elena, priority: 1,
+        status: "in-progress", assignee: AppStoreDemoIDs.elena, priority: .p1, importance: 1,
         provider: "gemini", model: "gemini-2.5-pro", updatedOffset: 1_140,
         description:
           "Ensure active Founder AI turns and chunked uploads survive Wi-Fi to 5G transitions while flushing local editor drafts atomically.",
@@ -179,7 +180,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.nightlyAuditTask, project: AppStoreDemoIDs.coreInfra,
         title: "Nightly dependency & reproducible binary digest sweep",
-        status: "todo", assignee: AppStoreDemoIDs.elena, priority: 2,
+        status: "todo", assignee: AppStoreDemoIDs.elena, priority: .p2, importance: 2,
         provider: "codex", model: "gpt-5.3-codex", updatedOffset: 2_700,
         description:
           "Verify Go module checksums, XCFramework slice digests, and vulnerability advisories across `fdn` and client repositories.",
@@ -189,7 +190,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.qwenBenchTask, project: AppStoreDemoIDs.edgeInference,
         title: "Benchmark Qwen 3.8 27B q8_0 vs q4_K_M throughput on 64 GB nodes",
-        status: "in-progress", assignee: AppStoreDemoIDs.kestrel, priority: 1,
+        status: "in-progress", assignee: AppStoreDemoIDs.kestrel, priority: .p1, importance: 1,
         provider: "local", model: "qwen3.8:27b-q8_0", updatedOffset: 1_920,
         description:
           "Compare sustained generation speed, KV-cache footprint, and structured JSON tool accuracy across quantization profiles.",
@@ -198,7 +199,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.usageCacheTask, project: AppStoreDemoIDs.mobileApps,
         title: "Add per-provider prompt cache hit breakdown to Credit Usage Explorer",
-        status: "completed", assignee: AppStoreDemoIDs.meridian, priority: 2,
+        status: "completed", assignee: AppStoreDemoIDs.meridian, priority: .p2, importance: 2,
         provider: "antigravity", model: "gemini-2.5-pro", updatedOffset: 3_600,
         description:
           "Surface cached input tokens alongside total tokens in Founder date-range usage queries and per-agent cards.",
@@ -208,7 +209,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.relayTelemetryTask, project: AppStoreDemoIDs.coreInfra,
         title: "Publish structured clock-skew alerts in per-agent diagnostics",
-        status: "todo", assignee: AppStoreDemoIDs.sable, priority: 2,
+        status: "todo", assignee: AppStoreDemoIDs.sable, priority: .p2, importance: 2,
         provider: "codex", model: "gpt-5.3-codex", updatedOffset: 5_400,
         description:
           "Flag target computer clock drift exceeding 5 seconds separately from heartbeat staleness.",
@@ -216,7 +217,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.fileTransferTask, project: AppStoreDemoIDs.mobileApps,
         title: "Ship chunked 256 KiB SHA-256 verified file transfers",
-        status: "done", assignee: AppStoreDemoIDs.atlas, priority: 1,
+        status: "done", assignee: AppStoreDemoIDs.atlas, priority: .p1, importance: 1,
         provider: "copilot", model: "claude-sonnet-4.5", updatedOffset: 14_400,
         description:
           "Stream private 256 KiB chunks through the authenticated proxy with resumable journals and verified download receipts.",
@@ -225,7 +226,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.yubikeyTask, project: AppStoreDemoIDs.coreInfra,
         title: "Hardware security key attestation for secondary Founder tablets",
-        status: "backlogged", assignee: AppStoreDemoIDs.sable, priority: 3,
+        status: "backlogged", assignee: AppStoreDemoIDs.sable, priority: .p3, importance: 3,
         provider: "codex", model: "gpt-5.3-codex", updatedOffset: 28_800,
         description:
           "Allow FIDO2 hardware key co-signing when enrolling additional Founder iPad devices.",
@@ -233,7 +234,7 @@ extension AppStoreDemoData {
       task(
         id: AppStoreDemoIDs.offlineSearchTask, project: AppStoreDemoIDs.edgeInference,
         title: "Evaluate quantized q4_K_M fallback for 32 GB MacBook Pro workers",
-        status: "backlogged", assignee: AppStoreDemoIDs.kestrel, priority: 2,
+        status: "backlogged", assignee: AppStoreDemoIDs.kestrel, priority: .p2, importance: 2,
         provider: "local", model: "qwen3.8:27b-q8_0", updatedOffset: 36_000,
         description:
           "Auto-select `q4_K_M` during `local-model-init` when unified memory is under 48 GB.",

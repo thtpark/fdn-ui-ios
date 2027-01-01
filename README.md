@@ -105,6 +105,12 @@ stay in technical details. Updated times are shown when supplied, never
 invented.
 Search, ordering and counts describe loaded records; cursor paging is retained.
 
+Within each task list or lane, P1 is highest and P4 is lowest. The editor
+defaults to P3 (Normal). Both iPhone and iPad use the shared FoundationCore
+priority scale. P1, P2, P3 and P4 correspond to existing scheduling weights
+4, 3, 2 and 1 respectively. Older tasks and saved drafts keep their scheduling
+weight. Reopening or editing other fields leaves that weight unchanged.
+
 Full descriptions and acceptance criteria sit beside a metadata/action inspector
 when space permits. Phones and accessibility layouts use a collapsible inspector.
 Activity merges dated comments, worklogs and runs with source filters, attachments
@@ -318,7 +324,10 @@ to this wrapper and can change privacy, authority or runtime boundaries.
 ## Build and preview
 
 Requires Apple Silicon, Xcode with the iOS SDK, Go 1.27+, Swift 6 and XcodeGen.
-Keep this checkout beside `fdn` and `fdn-ui-macos`.
+Keep this checkout beside `fdn` and `fdn-ui-macos`. For priority support, the
+sibling macOS checkout must expose `FoundationCore.TaskPriorityLevel` and the
+matching FoundationMedia task rows and details. This combination was tested
+with [macOS commit fac329a](https://github.com/thtpark/fdn-ui-macos/commit/fac329a21b31656120e0543dabc43b095f2e31ff).
 
 ```sh
 bash scripts/build-app.sh
