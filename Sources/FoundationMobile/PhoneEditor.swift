@@ -334,7 +334,8 @@
         }
       case .taskCreate, .taskEdit:
         Section("Task details") {
-          TextField("Title", text: $state.draft.title)
+          let fixedScope = activeRequest.basis?["support_for"]?["task_id"]?.string != nil
+          TextField("Title", text: $state.draft.title).disabled(fixedScope)
           if activeRequest.kind == .taskCreate {
             Picker("Project", selection: $state.draft.project) {
               Text("Choose").tag("")
@@ -345,10 +346,15 @@
           }
           Text("Instructions").font(.headline)
           TextEditor(text: $state.draft.description).frame(minHeight: 160).accessibilityLabel(
-            "Instructions")
+            "Instructions"
+          ).disabled(fixedScope)
           Text("Acceptance criteria").font(.headline)
           TextEditor(text: $state.draft.criteria).frame(minHeight: 140)
-            .accessibilityLabel("Acceptance criteria")
+            .accessibilityLabel("Acceptance criteria").disabled(fixedScope)
+          if fixedScope {
+            Text("Support scope is fixed. Changing priority overrides the parent priority.")
+              .font(.footnote).foregroundStyle(.secondary)
+          }
           Picker("Priority", selection: $state.draft.priority) {
             ForEach(TaskPriorityLevel.allCases, id: \.self) { level in
               Text(level.title).tag(level.rawValue)
@@ -363,6 +369,7 @@
               text: Binding(
                 get: { state.draft.relatedTaskID ?? "" },
                 set: { state.draft.relatedTaskID = $0.isEmpty ? nil : $0 }))
+            CompletionCreationFields(model: model, draft: $state.draft)
             Toggle("Repetitive parent", isOn: $state.draft.repetitive)
             if state.draft.repetitive {
               Toggle("Configure schedule now", isOn: $state.draft.configureRecurrence)
@@ -476,9 +483,15 @@
         }
       case .taskAssign:
         Section("Assignee") {
-          Picker("Agent", selection: $state.draft.assignee) {
-            Text("Unassigned").tag("")
-            ForEach(model.agents, id: \.id) { Text($0["name"]?.string ?? "Agent").tag($0.id ?? "") }
+          if let task = activeRequest.basis, TaskOwnership(task).isSupport {
+            SupportAssigneePicker(model: model, task: task, agentID: $state.draft.assignee)
+          } else {
+            Picker("Agent", selection: $state.draft.assignee) {
+              Text("Unassigned").tag("")
+              ForEach(model.agents, id: \.id) {
+                Text($0["name"]?.string ?? "Agent").tag($0.id ?? "")
+              }
+            }
           }
           if let warning = model.assigneeAvailabilityWarning(for: state.draft.assignee) {
             Label(warning, systemImage: "exclamationmark.triangle.fill")

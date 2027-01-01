@@ -119,7 +119,28 @@ eligible writing actions stay in the bottom safe area, with a primary **Review
 result** CTA on tasks awaiting verification. Revisions, generations
 and raw JSON are collapsed disclosures. Existing manual/independent verification
 rules are unchanged, and the board never performs a status mutation.
-This presentation uses existing CLI reads and needs no backend schema upgrade.
+Legacy tasks remain collaborative. For explicit completion modes and support
+requests, build and deploy a compatible Foundation runtime, server and workers.
+Rebuild the embedded runtime with `bash scripts/build-runtime.sh` after updating
+the sibling Foundation source. An older embedded CLI cannot submit these actions.
+
+### Finish it and support requests
+
+On iPhone and iPad, select **Completion** while creating a project task or use
+the mode menu in task details. Choose **Finish it** and an owner to retain
+accountability through acceptance. **Review only** requests an assessment
+without tools. **Collaborative** keeps normal handoffs. Changing modes requires
+the Founder or a delegate and renewed readiness approval. Priority stays intact.
+
+The owner or project leadership can choose **Request support** to describe a
+capability, expected outcome and acceptance criteria. Open a linked request to
+see who is helping, evidence and escalations. Helpers follow parent priority
+until an explicit override. Use **Follow parent priority** to restore inheritance.
+
+Project details include **Support routes** for managing qualified helpers and
+delegate-controlled automatic scheduling. Delegates can also schedule work
+manually. Unaccepted requests stay visible until resolved. Explicit dismissal
+can cancel outstanding support and never counts as acceptance.
 
 <p align="center">
   <img src="./Screenshots/02-tasks-board.png" width="260" alt="Tasks Board view with compact status summary grid and Awaiting Verification lane cards" />
@@ -325,9 +346,9 @@ to this wrapper and can change privacy, authority or runtime boundaries.
 
 Requires Apple Silicon, Xcode with the iOS SDK, Go 1.27+, Swift 6 and XcodeGen.
 Keep this checkout beside `fdn` and `fdn-ui-macos`. For priority support, the
-sibling macOS checkout must expose `FoundationCore.TaskPriorityLevel` and the
-matching FoundationMedia task rows and details. This combination was tested
-with [macOS commit fac329a](https://github.com/thtpark/fdn-ui-macos/commit/fac329a21b31656120e0543dabc43b095f2e31ff).
+sibling macOS checkout must expose `FoundationCore.TaskPriorityLevel`. For
+completion and support, it must also include `FoundationCore.TaskOwnership`
+and the matching FoundationMedia task and project controls.
 
 ```sh
 bash scripts/build-app.sh

@@ -548,6 +548,7 @@
               Label("Open project chat room", systemImage: "bubble.left.and.bubble.right")
             }
           }
+          ProjectSupportRoutes(model: session.model, project: project)
           PhoneAction(
             title: "Edit project", symbol: "pencil", session: session,
             request: .init(.projectEdit, target: id, basis: project))
