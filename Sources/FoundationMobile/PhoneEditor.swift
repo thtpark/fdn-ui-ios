@@ -349,7 +349,12 @@
           Text("Acceptance criteria").font(.headline)
           TextEditor(text: $state.draft.criteria).frame(minHeight: 140)
             .accessibilityLabel("Acceptance criteria")
-          Stepper("Priority: \(state.draft.priority)", value: $state.draft.priority, in: 1...4)
+          Picker("Priority", selection: $state.draft.priority) {
+            ForEach(TaskPriorityLevel.allCases, id: \.self) { level in
+              Text(level.title).tag(level.rawValue)
+            }
+          }
+          .accessibilityIdentifier("task-priority")
           Stepper(
             "Importance: \(state.draft.importance)", value: $state.draft.importance, in: 1...3)
           if activeRequest.kind == .taskCreate {

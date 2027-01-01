@@ -163,7 +163,7 @@
     }
 
     private var focusList: some View {
-      let awaiting = model.resource(awaitingQuery).items
+      let awaiting = TaskPriorityLevel.sorted(model.resource(awaitingQuery).items)
       let mentions = model.resource(ReadQuery(.mentions)).items
       let assigned = model.resource(assignedQuery).items.filter { task in
         let status = task["status"]?.string ?? ""
@@ -206,7 +206,7 @@
         }
         if !assigned.isEmpty {
           Section("Assigned to me") {
-            ForEach(assigned, id: \.id) { task in
+            ForEach(TaskPriorityLevel.sorted(assigned), id: \.id) { task in
               NavigationLink(value: MobileDestination.task(task.id ?? "", list: assignedQuery)) {
                 TaskIssueRow(
                   task: task, project: model.name(for: task["project_id"]?.string),
