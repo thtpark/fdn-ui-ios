@@ -117,6 +117,13 @@ final class MobileNavigation {
     if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }
   }
 
+  func retryDiagnostics(for task: JSONValue, model: AppModel) -> MobileDestination? {
+    guard TaskRetryNotice(task) != nil, let id = task["assignee_id"]?.string,
+      EntityReference(id: id)?.kind == .agent, model.canReadDiagnostics(id)
+    else { return nil }
+    return .agentDiagnostics(id)
+  }
+
   func openAgentDiagnostics(_ id: String) {
     let destination = MobileDestination.agentDiagnostics(id)
     if paths[tab]?.last != destination { paths[tab, default: []].append(destination) }

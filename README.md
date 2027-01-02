@@ -95,6 +95,23 @@ remain separately authorized; this source change does not restart Agent1.
   <img src="./Screenshots/11-agent-diagnostics.png" width="260" alt="Per-agent diagnostics panel showing live worker health clocks, active execution phase, and recovery controls" />
 </p>
 
+### Checking a paused task on iPhone or iPad
+
+For a task waiting on a retry, **Review runs** shows the earlier attempts.
+Check for changes already made before requesting more work. If your identity
+can read the assignee’s diagnostics, tap **Assignee diagnostics** to check
+whether the worker is also blocked. Return to the same task and activity
+filter with Back. These views do not submit recovery, approval or retry requests.
+
+When the server reports a controller stall, check the failed attempt count,
+the last completed action and the recommended next step. Refresh saved
+observations before acting. A recent heartbeat alone cannot confirm progress.
+
+For release, build against the matching macOS checkout that provides
+`TaskRetryNotice` and the shared diagnostic panel. Rebuild the embedded runtime
+and verify both a legacy diagnostic and a server-reported `controller-stalled`
+case. No new server command, local migration or permission is required.
+
 ## Task workspace
 
 Tasks shares its Focus/Board/List controls, compact status summary grid, compact

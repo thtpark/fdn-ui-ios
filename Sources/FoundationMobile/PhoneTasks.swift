@@ -372,6 +372,15 @@
           task["policy"]?["independent_verification"]?.boolean != true
           || task["assignee_id"]?.string != session.model.actor?.id
         PhoneActionRow {
+          if let destination = session.navigation.retryDiagnostics(for: task, model: session.model)
+          {
+            NavigationLink(value: destination) {
+              Label("Assignee diagnostics", systemImage: "stethoscope")
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("phone-task-assignee-diagnostics")
+          }
           if isAwaiting && independentAllowed {
             Button {
               session.model.editor = .init(.taskVerify, target: taskID, basis: task)
