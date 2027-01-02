@@ -309,6 +309,57 @@ struct AdaptiveMobileTests {
     #expect(throws: CLIFailure.self) { try PhoneRecordItem.identify([.object([:])], kind: .runs) }
   }
 
+  @Test(arguments: MobileDeviceIdiom.allCases)
+  func retryDiagnosticsPreserveTaskAndRunFilter(_ idiom: MobileDeviceIdiom) async throws {
+    let root = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = MobileSession(preview: true, root: root, deviceIdiom: idiom)
+    let nav = session.navigation
+    let task = JSONValue.object([
+      "id": .string(PreviewIDs.task), "assignee_id": .string(PreviewIDs.atlas),
+      "status": .string("paused"), "unsafe_retry": .bool(true),
+      "waiting": .object(["kind": .string("retry")]),
+    ])
+    #expect(nav.retryDiagnostics(for: task, model: session.model) == nil)
+    await session.activate()
+    let original = MobileDestination.task(PreviewIDs.task, list: ReadQuery(.tasks))
+    nav.tab = .tasks
+    nav[path: .tasks] = [original]
+    nav[section: PreviewIDs.task] = .runs
+    let destination = try #require(nav.retryDiagnostics(for: task, model: session.model))
+    #expect(destination == .agentDiagnostics(PreviewIDs.atlas))
+    nav[path: .tasks].append(destination)
+    #expect(nav.screen(model: session.model).section == .diagnostics)
+    nav[path: .tasks].removeLast()
+    #expect(nav[path: .tasks] == [original])
+    #expect(
+      nav.screen(model: session.model).queries.contains(ReadQuery(.runs, id: PreviewIDs.task)))
+    #expect(session.model.proposals.isEmpty)
+    await session.close()
+  }
+
+  @Test
+  func retryDiagnosticsRespectCurrentIdentityAndTaskState() async throws {
+    let root = try fixtureDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let session = MobileSession(preview: true, root: root, client: PreviewCLI(founder: false))
+    await session.activate()
+    func destination(_ id: String, _ kind: String = "retry") -> MobileDestination? {
+      let task = JSONValue.object([
+        "assignee_id": .string(id), "status": .string("paused"),
+        "waiting": .object(["kind": .string(kind)]),
+      ])
+      return session.navigation.retryDiagnostics(for: task, model: session.model)
+    }
+    #expect(destination(PreviewIDs.mira) == .agentDiagnostics(PreviewIDs.mira))
+    #expect(destination(PreviewIDs.atlas) == nil)
+    #expect(destination(PreviewIDs.mira, "clarification") == nil)
+    #expect(destination(PreviewIDs.project) == nil)
+    #expect(destination("") == nil)
+    #expect(session.model.proposals.isEmpty)
+    await session.close()
+  }
+
   @Test
   func appStoreScreenshotSessionLoadsValidatedDemoDataWithoutPreviewBanner() async throws {
     let root = try fixtureDirectory()
