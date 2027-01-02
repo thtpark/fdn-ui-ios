@@ -85,6 +85,9 @@ final class NativeRuntimeTests: XCTestCase {
       RuntimeSource.self, from: Data(contentsOf: manifestURL))
     XCTAssertEqual(version.data["version"]?.string, "\(source.version)-dev")
     XCTAssertEqual(version.data["commit"]?.string, source.commit)
+    let commands = try await client.query(ReadQuery(.help)).data["commands"]?.array
+    XCTAssertTrue(commands?.contains(.string("agent recover-work")) == true)
+    XCTAssertTrue(commands?.contains(.string("agent operation")) == true)
     let guide = try await client.query(ReadQuery(.guide, id: "COMMANDS.md"))
     XCTAssertTrue(guide.data["content"]?.string?.contains("discussion show") == true)
     XCTAssertTrue(guide.data["content"]?.string?.contains("file transfer") == true)
