@@ -73,6 +73,7 @@ public actor AppStoreDemoCLI: AgentCLI {
   private var knowledge: [JSONValue]
   private var usageEvents: [JSONValue]
   private var agentOperations: [String: JSONValue] = [:]
+  private var controlReceipts: [String: (Mutation, JSONValue)] = [:]
   private var observers: [UUID: AsyncThrowingStream<ObservationEvent, any Error>.Continuation] = [:]
   private var watchers: [UUID: AsyncThrowingStream<JSONValue, any Error>.Continuation] = [:]
   private var subscriptions: [ReadQuery] = []
@@ -232,7 +233,7 @@ public actor AppStoreDemoCLI: AgentCLI {
             "message thread-page", "room list", "room show", "room create", "room change",
             "room messages", "room message", "room send", "room read", "room message-read",
             "note show", "discussion list", "discussion show", "task run",
-            "agent diagnose", "agent reset", "agent repair", "agent restart", "agent operation",
+            "agent diagnose", "agent reset", "agent repair", "agent restart", "agent recover-work", "agent operation",
             "local-model init", "local-model status", "watch", "observe",
             "agent add", "agent request-sign-in", "assistance grant", "assistance list",
             "announcement audience", "announcement send", "agent environment",
@@ -574,17 +575,27 @@ public actor AppStoreDemoCLI: AgentCLI {
         "read_count": .integer(1),
         "read_at": .integer(timestamp),
       ])
-    case .diagnosticRefresh, .sessionRepair, .runtimeReset, .nativeRestart, .localModelInit:
+    case .diagnosticRefresh, .sessionRepair, .runtimeReset, .nativeRestart, .recoverAgent, .localModelInit:
+      try mutation.validate()
+      if let (original, receipt) = controlReceipts[operationID] {
+        guard original == mutation else {
+          throw CLIFailure(code: "conflict", message: "The original operation has a different input.")
+        }
+        return CLIResponse(data: receipt, operationID: operationID, warnings: [])
+      }
       let id =
         "agent_operation_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
       let ttl: Int64 = mutation.kind == .localModelInit ? 3600 : 900
-      let kind =
-        mutation.kind == .diagnosticRefresh
-        ? "diagnostics"
-        : mutation.kind == .runtimeReset
-          ? "runtime-reset"
-          : mutation.kind == .localModelInit ? "local-model-init" : "native-restart"
-      let op: JSONValue = .object([
+      let kind: String
+      switch mutation.kind {
+      case .diagnosticRefresh: kind = "diagnostics"
+      case .sessionRepair: kind = "session-recovery"
+      case .runtimeReset: kind = "runtime-reset"
+      case .nativeRestart: kind = "native-restart"
+      case .recoverAgent: kind = "work-recovery"
+      default: kind = "local-model-init"
+      }
+      var fields: [String: JSONValue] = [
         "version": .integer(1),
         "id": .string(id),
         "revision": .integer(1),
@@ -598,9 +609,13 @@ public actor AppStoreDemoCLI: AgentCLI {
         "created_at": .integer(timestamp),
         "expires_at": .integer(timestamp + ttl),
         "server_observed_at": .integer(timestamp),
-      ])
-      agentOperations[id] = op
-      result = op
+      ]
+      if mutation.kind == .recoverAgent {
+        fields["expected_fence"] = .string(String(repeating: "c", count: 64))
+      }
+      result = .object(fields)
+      agentOperations[id] = result
+      controlReceipts[operationID] = (mutation, result)
     default:
       break
     }

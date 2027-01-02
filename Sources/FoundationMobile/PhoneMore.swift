@@ -415,6 +415,9 @@
                 Label("Diagnostics", systemImage: "stethoscope")
               }
               .accessibilityIdentifier("open-agent-diagnostics")
+              RecoverAgentButton(model: session.model, agentID: id, controlsEnabled: session.foreground) {
+                session.navigation.openAgentDiagnostics(id)
+              }
             }
             if session.model.actor?.founder == true {
               PhoneAction(

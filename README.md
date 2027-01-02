@@ -66,6 +66,20 @@ phone.
 
 ## Per-agent diagnostics and Founder recovery
 
+In **Agents**, select a worker in AI mode and tap **Recover Agent**. Confirm
+the target in the foreground. Foundation checks the latest observations and
+selects one action. It may inspect the worker, recheck eligibility, authorize
+a fresh AI review that uses credits, clear a proven closed session, reset an
+idle runtime or request a supervised native restart. See **Agent diagnostics**
+for the exact receipt. Authorization of a fresh review still requires a check
+of subsequent progress.
+
+Build with the matching macOS shared packages and an embedded Foundation
+runtime advertising \`agent recover-work\` and \`agent operation\`. Live recovery
+also requires compatible server and worker support. Older combinations do
+not substitute a restart. The independent watchdog runs on the worker.
+The phone or tablet can be offline without disabling that protection.
+
 More and each Agent detail offer **Agent diagnostics** for a selected agent.
 Full safe health, component problems, provider observations, reasons/next actions
 and separate liveness/progress/deadline/server clocks replace generic record

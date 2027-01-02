@@ -25,6 +25,29 @@ struct AdaptiveMobileTests {
   }
 
   @Test
+  func demoRecoveryUsesOneOperationForTheExactTargetAndTracksItsResult() async throws {
+    let client = AppStoreDemoCLI()
+    let capabilities = try await client.query(ReadQuery(.help)).data["commands"]?.array
+    #expect(capabilities?.contains(.string("agent recover-work")) == true)
+    let mutation = Mutation.recoverAgent(AppStoreDemoIDs.kestrel)
+    #expect(try mutation.arguments() == ["agent", "recover-work", AppStoreDemoIDs.kestrel, "--input", "-"])
+    let opID = "mobile-recover-selected-worker"
+    let first = try await client.mutate(mutation, operationID: opID)
+    let replay = try await client.mutate(mutation, operationID: opID)
+    #expect(first.operationID == opID)
+    #expect(first.data == replay.data)
+    let op = try AgentControlOperation(first.data)
+    #expect(op.targetID == AppStoreDemoIDs.kestrel)
+    #expect(op.kind == "work-recovery")
+    #expect(!op.terminal)
+    let latest = try await client.query(ReadQuery(.operation, id: op.id))
+    #expect(latest.data == first.data)
+    await #expect(throws: CLIFailure.self) {
+      _ = try await client.mutate(.recoverAgent(AppStoreDemoIDs.atlas), operationID: opID)
+    }
+  }
+
+  @Test
   func namedEntityLinksPushExactRecordsWithoutLosingTheOriginalScreen() throws {
     let session = MobileSession(preview: true)
     let navigation = session.navigation
